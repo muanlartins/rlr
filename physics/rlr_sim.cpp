@@ -57,6 +57,14 @@ EMSCRIPTEN_KEEPALIVE int rs_add_car(int team) {
 	return int(cars.size()) - 1;
 }
 
+// Replaces a car with a brand new one at the same index. Setting a car's state leaves its wheels'
+// suspension as it was, and runs timed to the tick (a technique's recipe) need the same start every time.
+EMSCRIPTEN_KEEPALIVE void rs_renew_car(int car) {
+	Team team = cars[car]->team;
+	arena->RemoveCar(cars[car]);
+	cars[car] = arena->AddCar(team, CAR_CONFIG_OCTANE);
+}
+
 EMSCRIPTEN_KEEPALIVE void rs_controls(int car, float throttle, float steer, float pitch, float yaw, float roll, int jump, int boost, int handbrake) {
 	CarControls& controls = cars[car]->controls;
 	controls.throttle = throttle;

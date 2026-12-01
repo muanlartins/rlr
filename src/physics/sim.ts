@@ -101,6 +101,11 @@ export class Sim {
     return index
   }
 
+  /** Replaces a car with a brand new one (suspension and all), for runs that must start the same every time. */
+  renewCar(index: number) {
+    this.wasm._rs_renew_car(index)
+  }
+
   controls(car: number, c: Controls) {
     this.wasm._rs_controls(car, c.throttle, c.steer, c.pitch, c.yaw, c.roll, +c.jump, +c.boost, +c.handbrake)
   }
