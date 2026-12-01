@@ -16,6 +16,7 @@ import { Input } from "../physics/input"
 import { Sim, TICK_RATE } from "../physics/sim"
 import { BALL_MODEL, CAMERA, Ramps, SimCar } from "../play/play"
 import { ControlsSheet } from "../play/controls-sheet"
+import { Cap, Choices, Option, Setting, Switch } from "../ui/choices"
 import { Arena } from "../scene/arena"
 import { Follow, type Track } from "../scene/cameras"
 import { useCarModel } from "../scene/car"
@@ -461,10 +462,6 @@ export function TechniquesPage({ files, onClose }: { files?: File[]; onClose: ()
   )
 }
 
-function Cap({ code }: { code: string }) {
-  return <kbd className="rounded border border-current/30 px-1 font-sans text-[10px] opacity-80">{keyName(code)}</kbd>
-}
-
 /** A stage's hint with its side keys as key caps. */
 function hintOf(hint: string, sides: { angle?: Key; roll?: Key }, bindings: Bindings): ReactNode[] {
   return hint.split(/(\{angle\}|\{roll\})/).map((piece, i) => {
@@ -567,49 +564,6 @@ function Top({ children, tone }: { children: ReactNode; tone?: "hit" | "miss" })
         {children}
       </span>
     </div>
-  )
-}
-
-/** A line of the settings: its name (and what it does, small) and its control. */
-function Setting({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
-  return (
-    <div className="flex items-center justify-between gap-3">
-      <div>
-        <p className="text-white/85">{label}</p>
-        {hint && <p className="mt-0.5 text-[11px] leading-snug text-white/45">{hint}</p>}
-      </div>
-      {children}
-    </div>
-  )
-}
-
-function Switch({ on, onClick }: { on: boolean; onClick: () => void }) {
-  return (
-    <button onClick={onClick} role="switch" aria-checked={on} className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${on ? "bg-[#85a7ff]" : "bg-white/15"}`}>
-      <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all ${on ? "left-[18px]" : "left-0.5"}`} />
-    </button>
-  )
-}
-
-function Choices({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex items-center gap-0.5 rounded-xl bg-[#0b1430]/85 p-0.5 backdrop-blur" role="group" aria-label={label}>
-      <span className="px-2 text-[12px] text-white/40">{label}</span>
-      {children}
-    </div>
-  )
-}
-
-function Option({ active, onClick, hint, children }: { active: boolean; onClick: () => void; hint?: string; children: ReactNode }) {
-  return (
-    <button
-      onClick={onClick}
-      title={hint}
-      aria-pressed={active}
-      className={`h-7 rounded-lg px-2.5 text-[12px] tabular-nums transition-colors ${active ? "bg-[#f4f5f7] text-[#002fa7]" : "text-white/70 hover:bg-white/10 hover:text-white"}`}
-    >
-      {children}
-    </button>
   )
 }
 

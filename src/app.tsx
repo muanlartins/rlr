@@ -27,8 +27,8 @@ type State = { status: "empty" } | { status: "loading"; name: string } | { statu
 /** Files that belong to Técnicas: a jogo-….rlr, or a replay with its keys. */
 const forTechniques = (files: File[]) => files.some((file) => /\.(rlr|tsv|txt)$/i.test(file.name))
 
-/** The home, the replays and the board; `onTechniques` opens Técnicas with files dropped or picked here. */
-export function App({ onTechniques }: { onTechniques: (files: File[]) => void }) {
+/** The home, the replays and the board; `onTechniques` opens Técnicas with files dropped or picked here, `onRotation` Girar no ar. */
+export function App({ onTechniques, onRotation }: { onTechniques: (files: File[]) => void; onRotation: () => void }) {
   const [state, setState] = useState<State>({ status: "empty" })
   // A link to a board (#board=…) opens it.
   const [board, setBoard] = useState<Board | undefined>(() => decode(location.hash.match(/^#board=(.+)$/)?.[1] ?? ""))
@@ -213,9 +213,12 @@ export function App({ onTechniques }: { onTechniques: (files: File[]) => void })
                 Abrir a prancheta
               </button>
             </Door>
-            <Door icon={<KeysIcon />} title="Técnicas" text="O speedflip tecla por tecla, e os seus de verdade, do replay com as teclas gravadas.">
+            <Door icon={<KeysIcon />} title="Técnicas" text="No teclado, tecla por tecla: o speedflip (e os seus de verdade, do replay) e o jeito mais rápido de girar o carro no ar.">
               <button onClick={() => onTechniques([])} className={DOOR_BUTTON}>
-                Abrir as técnicas
+                Speedflip
+              </button>
+              <button onClick={onRotation} className={DOOR_BUTTON}>
+                Girar no ar
               </button>
             </Door>
           </div>
