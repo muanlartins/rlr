@@ -45,6 +45,9 @@ the game's. Read `README.md` for what it does and the credits.
 | `src/board/*` | The tactics board: its model (pieces, pads, marks, the link format), the page, and what goes on the pitch |
 | `src/physics/*` | RocketSim in the browser: `sim.ts` over the wasm, `arena-mesh.ts` (our walls for it), `input.ts` (controller, keyboard) by `bindings.ts` (`rlr:controls`) |
 | `src/play/*` | Playing on the physics: `session.ts` (a try: run-up, hand-over, judging the play's goal, the tally; no React), `rewind.ts` (a replay's moment as the physics' state), `play.tsx` (the page, its options in `rlr:play-options`; "Parado" (still) is the default start), `controls-sheet.tsx` |
+| `src/techniques/*` | Técnicas: `keys.ts` (a recipe's key holds and what the game makes of them, as `Input.readKeys`), `recipes.ts` (written by `pnpm techniques`), `catalog.ts` (names, stages, kickoffs and sides, a recipe as moments, grading a try), `attempt.ts` (a run on the physics, no React; in a stage, the keys that aren't yours are the recipe's), `roll.tsx` (the keys along the clock), `page.tsx` (`?tecnicas`, options in `rlr:techniques`), `from-game.ts` + `game-panel.tsx` ("Do jogo": your kickoffs from a replay and the recorded keys) |
+| `tools/techniques/*` | `pnpm techniques`: the search behind the recipes, on the page's own wasm in Node (see "The techniques") |
+| `tools/teclas/*` | The Windows key recorder for "Do jogo" (`rlr-teclas.ps1`, run by `rlr-teclas.bat`) and `check.ts`, the line-up and fit checked on made-up data (`node_modules/.bin/jiti tools/teclas/check.ts`) |
 | `physics/` | `build.sh` builds RocketSim and `rlr_sim.cpp` (its C interface) into `src/physics/rocketsim.{mjs,wasm}` |
 | `tools/models.mjs` | `pnpm models`: builds `public/models` from the sources |
 
@@ -123,6 +126,94 @@ the game's. Read `README.md` for what it does and the credits.
   radian a second; `Track.spin` is rad/s, remapped like positions.
 - Mouse buttons are inputs (left boost, right jump, the game's defaults), so the play page's own buttons
   and panels carry `data-ui`, which `Input` ignores: React's `stopPropagation` can't stop its native listener.
+
+## The techniques
+
+- Keyboard and mouse only, by the player's bindings: a recipe is key holds (`Hold`, ticks at 120 a second) of
+  `Bindings["keys"]` actions, so the keyboard's limits are real ones (the only diagonal flip is 45°: forward and
+  left together; forward also throttles and back also brakes).
+- `tools/techniques/rs.ts` runs `src/physics/rocketsim.{mjs,wasm}` in Node through jiti (the build only knows
+  the web's ways to fetch its wasm, so it's handed over instantiated), on `arena-mesh.ts`'s walls: what the search
+  finds plays the same on the page. `kickoff.ts` has each technique as a template (a few whole numbers of ticks
+  into holds) and the score: when the car's middle crosses the finish line 158 uu from the ball (where its nose
+  meets it; the ball itself is moved away), to a fraction of a tick, landed on its wheels, with small costs for
+  arriving off the line or askew. `search.ts` is a pattern search with kicks; `recipes.ts` runs the searches
+  (`run.sh` starts them in parallel), prunes holds worth less than a third of a tick and measures each moment's
+  window: how far it, and everything after it, can move with the car still arriving properly no more than a tick
+  later.
+- **Runs must start the same to the tick.** Setting a car's state leaves its wheels' suspension as it was (it
+  isn't in `CarState`), which moved takeoff by a tick and made a flip on the takeoff tick come out or not. So
+  every run, in the search and on the page (`Attempt.reset`), takes a brand new car (`rs_renew_car`), sets it
+  on its spot, lets it rest 30 ticks and sets it again. Keep the two in step.
+- Recipes that only work to the tick are useless to a human: the search also plays each candidate with the jump,
+  the flip and the cancel a tick off either way and adds a quarter of what that loses (`jitter`).
+- Kickoffs: the back centre and the diagonal on the driver's right (game -x), searched with the speedflip both
+  ways (`speedflip`, `speedflip-right`). The left diagonal is the right one mirrored, so a flip to the right
+  there is the right diagonal's flip to the left (`played` in `catalog.ts`). Searches save to
+  `out/<way>@<spot>-<seed>.json`; `run.sh build` rebuilds the recipes from them without searching. Each recipe
+  carries `marks` (first jump, flip, cancel, letting go of back, landing) that the page's stages are cut by.
+- Stages (`Stage` in `catalog.ts`): your keys between two marks; the page plays the rest, a key the recipe holds
+  as your part starts stays down until you press it yourself, and after landing the page aims as the search
+  does. Only your moments are graded. The speedflip's stages add up (1, 1+2, 1+2+3) from tick 0, as Luan asked:
+  starting a part mid-technique felt wrong. A part ends on its last press (the jump, the cancel), early or late, and the page
+  plays on from that point of the recipe (`Attempt.handOver`): ending it on the recipe's tick took the keys
+  back mid-flip whenever he was a little late, and the car flew off. The page's aiming is only on the wheels.
+- The page plays each tick with the keys as of that tick's own moment (`Input.heldKeysAt`, from timestamped
+  events), not once a frame: at 60 fps a frame is two ticks, and a jump's release and second press inside one
+  frame were lost. The audio cues are scheduled ahead on the same clock. A try starts on a fresh press after every key is up
+  (`Input.allUpSince`): starting on keys still held from the last try (W and boost) ran the clock before he
+  began, so his part ran out and the page took over mid-flip, on every try after the first.
+- The keyboard speedflip flips with forward and directional air roll, not forward and a side key (RocketSim's
+  dodge direction is `(-pitch, yaw + roll)`, as the game's), which is how it's done in game: the side keys stay
+  free to steer. The air roll is held from tick 0, since on the ground it does nothing (same arrival to the
+  hundredth). Only the speedflip is trainable; the other ways are kept for their time to the ball.
+- After landing the player aims at the ball, as anyone would: the search taps left or right whenever the nose is
+  more than 0.012 rad off it (after 6 ticks). Those taps are kept in the recipe as `free` holds: played back when
+  watching, drawn dashed, never graded. Without them every window was 0, as a tick of steering early on moved
+  the arrival tens of uu sideways.
+- Findings worth keeping: the speedflip really is a full barrel roll (the flip's roll torque is ~5× air roll's,
+  so air roll barely changes it while flipping); a fully cancelled forward flip stays flat and floats through
+  the flip with boost, which is faster than the 45° keyboard speedflip in RocketSim (with an analog stick,
+  10–20° came within 1–2 ticks of it and 45° ~6 ticks behind, measured before the determinism fix). Whether the game agrees is for Luan to check in the speedflip training
+  map.
+
+## Your kickoffs from the game ("Do jogo")
+
+- Replays carry no inputs, and the car's state only changes every 33–59 ms, too coarse to time a speedflip, so
+  Luan records his keys on Windows while playing: `tools/teclas/rlr-teclas.ps1` (C# in PowerShell, nothing to
+  install) hooks the keyboard and mouse buttons (`WH_KEYBOARD_LL`/`WH_MOUSE_LL`), stamps each change with the
+  high-resolution clock, and writes it only while `RocketLeague.exe` is the window in front (on losing it, every
+  held key is written as let go). Codes are `KeyboardEvent.code`s and `Mouse0`/`Mouse2`, as `bindings.ts`, so
+  the RLR Controls read them; they must match his game's. Copies live in his `Documents\RLR` for double clicking.
+  Every second it also looks in `TAGame\DemosEpic` and `Demos`: a replay saved since it started, once its size
+  holds still, becomes `jogo-<save time>.rlr` next to the keys (the keys file so far, a `# replay <name>` line,
+  then the replay in base64; `splitBundle` reads it), so the page asks for one file instead of two from two
+  folders. `-Demos` points it elsewhere for testing.
+- Lining up (`matchKeys`): every press of jump shows in the replay as a jump, double jump or flip starting a
+  frame or two later. Per stretch between the replay's gaps (the replay loses ~2 s across each goal replay, see
+  the studio), the most common press-to-start difference is the clocks' offset; the car whose jumps match best
+  is his.
+- Fitting (`kickoffsOf`): for each kickoff he went for (from a kickoff spot, and within 400 uu of the ball in
+  3 s), his keys are played on the physics from the spot (the same fresh start as `Attempt`) and compared with
+  the replay's frames until the car nears the ball. The real start (between the countdown's last frame and the
+  next) and the offset to a millisecond are what makes them agree best; the root-mean-square gap is shown as
+  "física a N uu do replay", the measure of how far RocketSim can be trusted here. On made-up data the fit finds
+  the start within 1 ms and every key on its tick.
+- Loose speedflips (`looseFlipsOf`; he practises them anywhere in a private match, not off kickoffs): a jump
+  from the wheels away from the walls, a flip within 0.4 s with a directional air roll held, outside kickoffs.
+  Each is fitted from the replay's state (`carAt`, handed in so the module stays loadable in Node) half a second
+  before the jump, the offset alone being searched. A private match with unlimited boost records 0 boost
+  throughout, so a car that boosts in the window with 0 starts with 100 (without it every fit was 200–600 uu;
+  with it the median is ~22 uu over 55 flips, 2026-11-28). It's compared with the centre recipe moved to his
+  jump (`idealFrom`: his keys before the jump, the recipe's after, without boost if he didn't boost), graded only
+  from the jump on; "ms atrás" is how much further the recipe's car got along his nose's direction 1.25 s after
+  the jump, at its speed then (both on the physics, `lossOf`). The panel sums up all of them (jump→flip,
+  forward still held at the flip, air roll, back after the flip).
+- The kickoff is compared with the speedflip off its spot, to the side his air roll was on at the flip
+  (`flippedRight`); the off-centre kickoffs have no recipe yet and are listed but can't be opened. Picking one
+  plays his keys on the physics (an `Attempt` watching his holds), with the replay's car as an orange ghost
+  (turned round to Blue's half if he was Orange) and the recipe's as the blue one; the report grades his keys
+  against the whole recipe.
 
 ## The board
 

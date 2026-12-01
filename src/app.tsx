@@ -180,6 +180,9 @@ export function App() {
             <button onClick={() => setBoard(savedBoard() ?? kickoff(2))} className="rounded-full border border-white/25 px-5 py-2 font-medium text-[#f4f5f7] hover:bg-white/10">
               Abrir a prancheta
             </button>
+            <a href="?tecnicas" className="rounded-full border border-white/25 px-5 py-2 font-medium text-[#f4f5f7] hover:bg-white/10">
+              Técnicas
+            </a>
           </div>
         )}
         {state.status !== "loading" &&
