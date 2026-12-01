@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "models": "node tools/models.mjs",
     "techniques": "tools/techniques/run.sh",
-    "rotations": "tools/rotation/run.sh"
+    "flights": "tools/rotation/run.sh"
   },
   "packageManager": "pnpm@11.0.5",
   "dependencies": {

@@ -73,3 +73,41 @@ export function step(s: Spin, t: Turn) {
     if (speed > MAX_SPIN) for (let i = 0; i < 3; i++) w[i] *= MAX_SPIN / speed
   }
 }
+
+/** RLConst, in uu/s². */
+const BOOST_ACCEL = 3175 / 3
+const THROTTLE_ACCEL = 200 / 3
+const GRAVITY = -650
+const MAX_SPEED = 2300
+
+/** A car flying: how it faces and spins, and where it is and how fast it goes (uu, uu/s). */
+export interface Flight extends Spin {
+  pos: number[]
+  vel: number[]
+  /** How long it's been boosting, in seconds, or -1 when it isn't: a boost lasts at least 0.1 s however short the press. */
+  boosting: number
+}
+
+export const copyFlight = (s: Flight): Flight => ({ ...copy(s), pos: [...s.pos], vel: [...s.vel], boosting: s.boosting })
+
+const BOOST_MIN_TIME = 0.1
+
+/**
+ * One tick of flight on `s`, in place: the boost and the throttle push along
+ * the nose as it was at the start of the tick, gravity pulls down, Bullet moves
+ * the car by the new speed and the speed cap comes after, as with the spin.
+ * On a keyboard the throttle is W/S, the same keys as the pitch. Boost is
+ * taken to never run out.
+ */
+export function fly(s: Flight, t: Turn, boost: boolean, throttle: number) {
+  const f = s.forward
+  // RocketSim's `_UpdateBoost`, with boost to spare.
+  s.boosting = boost || (s.boosting >= 0 && s.boosting < BOOST_MIN_TIME) ? Math.fround(Math.max(0, s.boosting) + Math.fround(TICK)) : -1
+  const push = (s.boosting >= 0 ? BOOST_ACCEL : 0) + THROTTLE_ACCEL * throttle
+  const v = s.vel
+  for (let i = 0; i < 3; i++) v[i] += (f[i] * push + (i === 2 ? GRAVITY : 0)) * TICK
+  step(s, t)
+  for (let i = 0; i < 3; i++) s.pos[i] += v[i] * TICK
+  const speed = Math.hypot(v[0], v[1], v[2])
+  if (speed > MAX_SPEED) for (let i = 0; i < 3; i++) v[i] *= MAX_SPEED / speed
+}

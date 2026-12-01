@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Every destination's searches in parallel, then the recipes file. A few minutes.
-# `run.sh build` only rebuilds the recipes file from the searches already in out/.
+# Every situation's searches at once (one per way), then the build: `pnpm flights`, or `pnpm flights build` to only rebuild.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+jiti=node_modules/.bin/jiti
 if [ "${1:-}" != build ]; then
-  rm -rf tools/rotation/out
-  for id in up aim-right aim-high-right turn-right back wall; do
-    for way in plain roll; do node_modules/.bin/jiti tools/rotation/recipes.ts search "$id" "$way" & done
+  for situation in up up-right right down-right down; do
+    for way in plain free directional; do
+      $jiti tools/rotation/flights.ts search "$situation" "$way" &
+    done
   done
   wait
 fi
-node_modules/.bin/jiti tools/rotation/recipes.ts build
+$jiti tools/rotation/flights.ts build

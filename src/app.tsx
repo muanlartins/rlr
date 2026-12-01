@@ -213,7 +213,7 @@ export function App({ onTechniques, onRotation }: { onTechniques: (files: File[]
                 Abrir a prancheta
               </button>
             </Door>
-            <Door icon={<KeysIcon />} title="Técnicas" text="No teclado, tecla por tecla: o speedflip (e os seus de verdade, do replay) e o jeito mais rápido de girar o carro no ar.">
+            <Door icon={<KeysIcon />} title="Técnicas" text="No teclado, tecla por tecla: o speedflip (e os seus de verdade, do replay) e como virar o voo até a bola, com e sem air roll.">
               <button onClick={() => onTechniques([])} className={DOOR_BUTTON}>
                 Speedflip
               </button>
