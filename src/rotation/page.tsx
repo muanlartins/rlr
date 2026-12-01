@@ -1,146 +1,157 @@
 /**
- * Girar no ar (`?girar`): the car hangs in the air and only turns, as on
- * RocketSim's air control (`air.ts`). Pick a way to face and watch the
- * quickest keys to it without air roll and with it, side by side, then try
- * it yourself against them; or turn freely and see the axis the car spins
- * around. Options in `rlr:rotation`.
+ * Girar no ar (`?girar`): steering a flight. The car comes flying, boosting,
+ * and the ball is 9 m off its path; boost only pushes along the nose, so
+ * reaching the ball is turning the nose. Watch the quickest keys without air
+ * roll, with free air roll and with directional air roll, on the same clock,
+ * paused, stepped and scrubbed at will; then fly it yourself and compare. Or
+ * turn in place and see the axis the car spins around. Options in
+ * `rlr:rotation`.
  */
-import { OrbitControls } from "@react-three/drei"
-import { Canvas, useFrame } from "@react-three/fiber"
+import { Line, OrbitControls, useGLTF } from "@react-three/drei"
+import { Canvas, useFrame, useThree } from "@react-three/fiber"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { type Group, type Mesh, type MeshStandardMaterial, Matrix4, Quaternion, Vector3 } from "three"
+import { AdditiveBlending, Box3, type Group, type Mesh, type MeshStandardMaterial, Matrix4, type PerspectiveCamera, Quaternion, Vector3 } from "three"
 import { keyName, type Bindings } from "../physics/bindings"
 import { Input } from "../physics/input"
 import { ControlsSheet } from "../play/controls-sheet"
 import { useCarModel } from "../scene/car"
-import { controlsFor, type Hold, type Key } from "../techniques/keys"
+import { controlsFor, type Key } from "../techniques/keys"
 import { Cap, Choices, Option } from "../ui/choices"
 import { PadIcon } from "../ui/icons"
-import { STILL, copy, level, step, type Spin, type Turn } from "./air"
-import { DESTINATIONS, TOLERANCE } from "./destinations"
-import { off, play, type Target } from "./plan"
-import { RECIPES, type Recipe } from "./recipes"
+import { STILL, copyFlight, fly, level, step, type Flight, type Spin, type Turn } from "./air"
+import { BALL_RADIUS, PASS, PASSES, SITUATIONS, START, hit, throttleOf, type Situation, type Way } from "./flight"
+import { FLIGHTS, type Flown } from "./flights"
 
-type Way = "plain" | "roll"
 type Mode = "watch" | "try"
 
 interface Options {
-  /** A destination's id, or "free" to turn without one. */
-  destination: string
+  /** A situation's id, or "free" to turn in place. */
+  situation: string
   mode: Mode
   speed: number
 }
 
+/** The orbit controls, as far as framing needs them. */
+type Orbit = { target: Vector3; update: () => void }
+
 const SAVED = "rlr:rotation"
 const SPEEDS = [1, 0.5, 0.25]
-const DEFAULTS: Options = { destination: DESTINATIONS[1].id, mode: "watch", speed: 1 }
+const DEFAULTS: Options = { situation: "down-right", mode: "watch", speed: 0.5 }
 
 function loadOptions(): Options {
   try {
-    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(SAVED) ?? "{}") }
+    const saved = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(SAVED) ?? "{}") }
+    return saved.situation === "free" || SITUATIONS.some((s) => s.id === saved.situation) ? saved : DEFAULTS
   } catch {
     return DEFAULTS
   }
 }
 
+const seconds = (ticks: number) => `${(ticks / 120).toFixed(2).replace(".", ",")} s`
 const ms = (ticks: number) => Math.round((ticks * 1000) / 120)
 
-/** The ways side by side: their name, their car's colour (team) and where it hangs. */
-const WAYS: { id: Way; name: string; team: 0 | 1; lane: number }[] = [
-  { id: "plain", name: "Sem air roll", team: 0, lane: -1.15 },
-  { id: "roll", name: "Com air roll", team: 1, lane: 1.15 },
+/** The three ways of turning, each with its colour (line, keys) and its car's paint. */
+const WAYS: { id: Way; name: string; colour: string; body: string }[] = [
+  { id: "plain", name: "Sem air roll", colour: "#85a7ff", body: "#2f6bff" },
+  { id: "free", name: "Air roll livre", colour: "#5fe0a0", body: "#1fae6a" },
+  { id: "directional", name: "Air roll direcional", colour: "#ffa45c", body: "#ff8a1f" },
 ]
+const YOU = { name: "Você", colour: "#ffffff", body: "#c9ced8" }
 
-/** A plan played out: the car at every tick (frame i is after i ticks), the keys of each tick, when it's there. */
+/** A flight played out: the car at every tick (frame i is after i ticks), the keys of each tick, when it touched. */
 interface Run {
-  frames: Spin[]
-  turns: Turn[]
-  arrive: number
+  frames: Flight[]
+  keys: Key[][]
+  /** The tick it touched the ball with its front, or undefined if it never did. */
+  touch?: number
+  /** It touched the ball, but not with its front. */
+  side?: boolean
 }
 
-/** Ticks shown after a plan's keys and arrival, the car settling. */
-const AFTER = 60
-
-function record(recipe: Recipe): Run {
-  const s = level()
-  const frames = [copy(s)]
-  const turns: Turn[] = []
-  for (const [pitch, yaw, roll, ticks] of recipe.plan) {
-    for (let i = 0; i < ticks; i++) {
-      turns.push({ pitch, yaw, roll })
-      step(s, turns[turns.length - 1])
-      frames.push(copy(s))
-    }
-  }
-  const end = Math.max(recipe.arrive, turns.length) + AFTER
-  while (turns.length < end) {
-    turns.push(STILL)
-    step(s, STILL)
-    frames.push(copy(s))
-  }
-  return { frames, turns, arrive: recipe.arrive }
-}
-
-/** The keys a tick's turn takes on the keyboard, by the bindings (air roll on its own keys). */
-function keysOf(turn: Turn, invertPitch: boolean): Key[] {
+/** The keys a tick's turn takes on the keyboard, for a way of turning: free air roll is its key with left or right. */
+function keysOf(turn: Turn, way: Way, invertPitch: boolean): Key[] {
   const keys: Key[] = []
   const up = invertPitch ? "forward" : "back"
   const down = invertPitch ? "back" : "forward"
   if (turn.pitch > 0) keys.push(up)
   if (turn.pitch < 0) keys.push(down)
-  if (turn.yaw > 0) keys.push("right")
-  if (turn.yaw < 0) keys.push("left")
-  if (turn.roll > 0) keys.push("rollRight")
-  if (turn.roll < 0) keys.push("rollLeft")
+  if (way === "free" && turn.roll) keys.push("powerslide", turn.roll > 0 ? "right" : "left")
+  else {
+    if (turn.yaw > 0) keys.push("right")
+    if (turn.yaw < 0) keys.push("left")
+    if (turn.roll > 0) keys.push("rollRight")
+    if (turn.roll < 0) keys.push("rollLeft")
+  }
   return keys
 }
 
-/** The keys of each tick as holds, as the techniques' key rolls have them. */
-function holdsOf(turns: Turn[], invertPitch: boolean): Hold[] {
-  const holds: Hold[] = []
-  const open = new Map<Key, Hold>()
-  turns.forEach((turn, tick) => {
-    const down = new Set(keysOf(turn, invertPitch))
-    for (const [key, hold] of open) if (!down.has(key)) (hold.to = tick), open.delete(key)
-    for (const key of down) if (!open.has(key)) open.set(key, holds[holds.push({ key, from: tick, to: tick + 1 }) - 1])
-  })
-  for (const hold of open.values()) hold.to = turns.length
-  return holds
+function record(flown: Flown, way: Way, ball: number[], invertPitch: boolean): Run {
+  const s = copyFlight(START)
+  const frames = [copyFlight(s)]
+  const keys: Key[][] = []
+  const turns: Turn[] = flown.plan.flatMap(([pitch, yaw, roll, ticks]) => Array<Turn>(ticks).fill({ pitch, yaw, roll }))
+  while (frames.length - 1 < flown.touch && !hit(s, ball)) {
+    const turn = turns[keys.length] ?? STILL
+    keys.push(keysOf(turn, way, invertPitch))
+    fly(s, turn, true, throttleOf(turn))
+    frames.push(copyFlight(s))
+  }
+  return { frames, keys, touch: frames.length - 1 }
 }
 
-/** The keys a try is played with. */
-const TURN_KEYS: Key[] = ["forward", "back", "left", "right", "rollLeft", "rollRight", "powerslide"]
+/** The keys that fly a try. */
+const FLY_KEYS: Key[] = ["boost", "forward", "back", "left", "right", "powerslide", "rollLeft", "rollRight"]
+/** A try that hasn't touched the ball after this many ticks has missed it. */
+const LIMIT = 360
 
 /** Your try, ticked by the page and read by the scene. */
 interface Live {
-  s: Spin
+  s: Flight
   phase: "ready" | "running" | "done"
-  turns: Turn[]
-  /** Since when the car has been within the tolerance (-1 if it isn't now). */
-  since: number
+  frames: Flight[]
+  keys: Key[][]
   /** When the next tick is due (`performance.now()`'s clock), once running; since when a press starts the try. */
   next?: number
   from: number
 }
 
-const fresh = (from: number): Live => ({ s: level(), phase: "ready", turns: [], since: -1, from })
+const freshFlight = (from: number): Live => ({ s: copyFlight(START), phase: "ready", frames: [copyFlight(START)], keys: [], from })
+
+/** Where watching is, in ticks, shared by every car on the page and the controls under it. */
+interface Clock {
+  tick: number
+  playing: boolean
+  end: number
+}
+
+/** A pause at the end before playing again from the top, in ticks. */
+const HOLD = 90
 
 export function RotationPage({ onClose }: { onClose: () => void }) {
   const [options, setOptions] = useState(loadOptions)
   const [input, setInput] = useState<Input>()
   const [controls, setControls] = useState(false)
-  /** Your last and best try, in ticks, for this destination. */
-  const [tries, setTries] = useState<{ destination: string; last?: Run; best?: number }>({ destination: options.destination })
+  const [playing, setPlaying] = useState(true)
+  /** Your last try and your best, per situation. */
+  const [tries, setTries] = useState<{ situation: string; last?: Run; best?: number }>({ situation: options.situation })
   const [running, setRunning] = useState(false)
   const stage = useRef<HTMLDivElement>(null)
-  /** Where watching is, in ticks; and your try. Both read every frame without React. */
-  const clock = useRef({ tick: 0 })
-  const live = useRef<Live>(fresh(0))
+  const clock = useRef<Clock>({ tick: 0, playing: true, end: 0 })
+  const live = useRef<Live>(freshFlight(0))
 
-  const destination = DESTINATIONS.find((d) => d.id === options.destination)
-  const mode: Mode = destination ? options.mode : "try"
-  const runs = useMemo(() => (destination ? { plain: record(RECIPES[destination.id].plain), roll: record(RECIPES[destination.id].roll) } : undefined), [destination])
-  const mine = tries.destination === options.destination ? tries : { destination: options.destination }
+  const situation = SITUATIONS.find((s) => s.id === options.situation)
+  const mode: Mode = options.mode
+  const invertPitch = input?.bindings.invertPitch ?? false
+  const runs = useMemo(
+    () =>
+      situation && (Object.fromEntries(WAYS.map((way) => [way.id, record(FLIGHTS[situation.id][way.id], way.id, situation.ball, invertPitch)])) as Record<Way, Run>),
+    [situation, invertPitch],
+  )
+  const mine = tries.situation === options.situation ? tries : { situation: options.situation, last: undefined, best: undefined }
+  /** Whether the clock plays: watching, or looking back at your try (not while you fly). */
+  const shown = mode === "watch" || (!!mine.last && !running)
+  const end = runs ? Math.max(...WAYS.map((w) => runs[w.id].frames.length - 1), mode === "try" && mine.last ? mine.last.frames.length - 1 : 0) : 0
+  clock.current.end = end
 
   const change = (patch: Partial<Options>) =>
     setOptions((was) => {
@@ -159,70 +170,125 @@ export function RotationPage({ onClose }: { onClose: () => void }) {
     return () => made.dispose()
   }, [])
 
-  // A new destination or mode starts over: watching from the top, your try from level.
+  // A new situation or mode starts over: watching from the top, your try from the start.
   useEffect(() => {
     clock.current.tick = 0
-    live.current = fresh(performance.now())
+    live.current = freshFlight(performance.now())
     setRunning(false)
-  }, [options.destination, mode])
+    setPlaying(true)
+  }, [options.situation, mode])
 
-  const onDone = (run: Run) =>
+  useEffect(() => {
+    clock.current.playing = playing
+  }, [playing])
+
+  // Space plays and pauses; the arrows step a tick (with Shift, a tenth of a second); Home goes back to the start.
+  useEffect(() => {
+    if (!shown) return
+    const onKey = (event: KeyboardEvent) => {
+      const c = clock.current
+      if (event.code === "Space") {
+        if (c.tick >= c.end) c.tick = 0
+        setPlaying(!c.playing)
+      } else if (event.code === "ArrowLeft" || event.code === "ArrowRight") {
+        const by = (event.shiftKey ? 12 : 1) * (event.code === "ArrowLeft" ? -1 : 1)
+        c.tick = Math.max(0, Math.min(c.end, Math.floor(c.tick) + by))
+        setPlaying(false)
+      } else if (event.code === "Home") {
+        c.tick = 0
+        setPlaying(false)
+      } else return
+      event.preventDefault()
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [shown])
+
+  const onDone = (run: Run) => {
+    setRunning(false)
+    clock.current.tick = 0
+    setPlaying(true)
     setTries((was) => {
-      const same = was.destination === options.destination
-      const best = same && was.best !== undefined ? Math.min(was.best, run.arrive) : run.arrive
-      return { destination: options.destination, last: run, best }
+      const same = was.situation === options.situation
+      const before = same ? was.best : undefined
+      const best = run.touch === undefined ? before : before === undefined ? run.touch : Math.min(before, run.touch)
+      return { situation: options.situation, last: run, best }
     })
+  }
 
-  const plain = runs?.plain.arrive
-  const roll = runs?.roll.arrive
-  const span = Math.max(runs ? Math.max(runs.plain.turns.length, runs.roll.turns.length) - AFTER / 2 : 0, mine.last ? mine.last.arrive + 12 : 0, 60)
+  const span = Math.max(end, 60)
+  const yours = mode === "try" && mine.last && !running ? mine.last : undefined
 
   return (
     <div ref={stage} className="fixed inset-0 select-none bg-[#050a1a] font-['Space_Grotesk',system-ui,sans-serif] text-white">
-      <Canvas dpr={[1, 2]} camera={{ position: [-5.2, 1.2, 0], fov: 42, near: 0.05, far: 200 }} gl={{ antialias: true }}>
+      <Canvas dpr={[1, 2]} camera={{ position: [-5.2, 1.2, 0], fov: 42, near: 0.05, far: 400 }} gl={{ antialias: true }}>
         <color attach="background" args={["#050a1a"]} />
         <hemisphereLight args={["#c9d6ff", "#0b1430", 1.1]} />
         <directionalLight position={[-3, 6, 2]} intensity={2.2} />
         <directionalLight position={[4, 2, -3]} intensity={0.6} color="#85a7ff" />
-        <Floor />
-        {input &&
-          (mode === "watch" && runs && destination
-            ? WAYS.map((way) => <Watched key={way.id} run={runs[way.id]} team={way.team} lane={way.lane} target={destination.target} clock={clock} speed={options.speed} other={runs[way.id === "plain" ? "roll" : "plain"]} />)
-            : <Trying input={input} live={live} target={destination?.target} speed={options.speed} paused={controls} onStart={() => setRunning(true)} onDone={(run) => (setRunning(false), onDone(run))} onReset={() => setRunning(false)} />)}
-        <OrbitControls target={[0, -0.75, 0]} enablePan={false} minDistance={2} maxDistance={12} />
+        {situation && runs ? (
+          <>
+            <Ticker clock={clock} speed={options.speed} />
+            <Framing situation={situation} />
+            <Floor y={-6} />
+            <BallModel at={situation.ball} />
+            <StraightPath />
+            {WAYS.map((way) => (
+              <Path key={way.id} run={runs[way.id]} colour={way.colour} faint={!shown} />
+            ))}
+            {shown && WAYS.map((way) => <Flown key={way.id} run={runs[way.id]} body={way.body} clock={clock} boosting />)}
+            {yours && <Path run={yours} colour={YOU.colour} />}
+            {yours && <Flown run={yours} body={YOU.body} clock={clock} />}
+            {mode === "try" && input && (
+              <Flying
+                input={input}
+                live={live}
+                ball={situation.ball}
+                speed={options.speed}
+                paused={controls}
+                onStart={() => setRunning(true)}
+                onDone={onDone}
+                onReset={() => setRunning(false)}
+              />
+            )}
+            <OrbitControls makeDefault enabled={mode === "watch"} enablePan={false} minDistance={4} maxDistance={90} />
+          </>
+        ) : (
+          <>
+            <FreeFraming />
+            <Floor y={-1.8} arrow />
+            {input && <Turning input={input} paused={controls} />}
+            <OrbitControls makeDefault enablePan={false} minDistance={2} maxDistance={12} />
+          </>
+        )}
       </Canvas>
 
       <div data-ui className="absolute left-4 top-4 flex max-w-[calc(100%-2rem)] flex-wrap items-center gap-2 text-[12px]">
         <button onClick={onClose} className="rounded-full border border-white/10 bg-[#0b1430]/85 px-3.5 py-1.5 text-white/80 backdrop-blur hover:bg-white/10">
           ← Início
         </button>
-        <Choices label="Destino">
-          {DESTINATIONS.map((d) => (
-            <Option key={d.id} active={d.id === options.destination} onClick={() => change({ destination: d.id })} hint={d.why}>
-              {d.name}
+        <Choices label="A bola está">
+          {SITUATIONS.map((s) => (
+            <Option key={s.id} active={s.id === options.situation} onClick={() => change({ situation: s.id })} hint={`${s.name} do seu caminho, a ${s.off / 100} m`}>
+              <span className="text-[14px]">{s.arrow}</span> <span className="text-[11px] opacity-60">{s.off / 100} m</span>
             </Option>
           ))}
-          <Option active={!destination} onClick={() => change({ destination: "free" })} hint="Sem destino: gire à vontade e veja em volta de que eixo o carro gira">
-            Livre
+        </Choices>
+        <Choices label="">
+          <Option active={!situation} onClick={() => change({ situation: "free" })} hint="Sem voo nem bola: gire parado e veja em volta de que eixo o carro gira">
+            Girar parado
           </Option>
         </Choices>
-        {destination && (
+        {situation && (
           <Choices label="">
-            <Option active={mode === "watch"} onClick={() => change({ mode: "watch" })} hint="Os dois caminhos mais rápidos, lado a lado, em loop">
+            <Option active={mode === "watch"} onClick={() => change({ mode: "watch" })} hint="Os três jeitos mais rápidos, no mesmo relógio">
               Ver
             </Option>
-            <Option active={mode === "try"} onClick={() => change({ mode: "try" })} hint="Você gira: o tempo começa na sua primeira tecla">
+            <Option active={mode === "try"} onClick={() => change({ mode: "try" })} hint="Você voa: o tempo começa na sua primeira tecla">
               Tentar
             </Option>
           </Choices>
         )}
-        <Choices label="Velocidade">
-          {SPEEDS.map((speed) => (
-            <Option key={speed} active={options.speed === speed} onClick={() => change({ speed })}>
-              {speed * 100}%
-            </Option>
-          ))}
-        </Choices>
         <button
           onClick={() => setControls(true)}
           className="flex h-8 items-center gap-1.5 rounded-xl bg-[#0b1430]/85 px-3 text-white/75 backdrop-blur hover:text-white"
@@ -233,65 +299,60 @@ export function RotationPage({ onClose }: { onClose: () => void }) {
         </button>
       </div>
 
-      <div data-ui className="absolute inset-x-4 bottom-4 mx-auto max-w-[920px] rounded-2xl border border-white/10 bg-[#0b1430]/90 p-4 text-[12px] backdrop-blur">
-        {destination && runs && plain !== undefined && roll !== undefined && input ? (
+      <div data-ui className="absolute inset-x-4 bottom-4 mx-auto max-w-[960px] rounded-2xl border border-white/10 bg-[#0b1430]/90 p-4 text-[12px] backdrop-blur">
+        {situation && runs && input ? (
           <>
-            <p className="text-[15px] font-medium">{verdict(plain, roll)}</p>
-            <p className="mt-1 text-white/55">
-              {destination.why} Chegar é ficar a até {TOLERANCE}° e parar ali, soltando as teclas. Os tempos são com as teclas no tick certo: errando 17 ms numa
-              troca, o carro já para uns 10–15° fora, então na prática você corrige com toques. Pro outro lado, as mesmas teclas espelhadas.
+            <p className="text-[15px] font-medium">{verdict(situation, runs)}</p>
+            <p className="mt-1 text-white/55" title="Nariz 30° pra cima, a 1100 uu/s, boost segurado o tempo todo nos três. Pro outro lado, as mesmas teclas espelhadas.">
+              Você vem voando com boost e a bola está a {situation.off / 100} m {situation.name.toLowerCase()} de onde você passaria em {PASSES.toFixed(1).replace(".", ",")} s
+              (o tracejado). O boost só empurra pra onde o nariz aponta: chegar na bola é virar o nariz.
             </p>
-            <div className="mt-3 space-y-2.5">
+            <div className="mt-2.5 space-y-1.5">
               {WAYS.map((way) => (
-                <Lane
-                  key={way.id}
-                  name={way.name}
-                  team={way.team}
-                  run={runs[way.id]}
-                  span={span}
-                  bindings={input.bindings}
-                  playhead={mode === "watch" ? () => clock.current.tick : undefined}
-                />
+                <Lane key={way.id} name={way.name} colour={way.colour} run={runs[way.id]} span={span} bindings={input.bindings} clock={shown ? clock : undefined} />
               ))}
               {mode === "try" && (
                 <Lane
-                  name="Você"
-                  team={2}
-                  run={mine.last}
+                  name={YOU.name}
+                  colour={YOU.colour}
+                  run={running ? undefined : mine.last}
+                  live={running ? live : undefined}
                   span={span}
                   bindings={input.bindings}
-                  live={running ? live : undefined}
-                  target={destination.target}
+                  clock={shown ? clock : undefined}
                   note={
                     running
-                      ? "girando…"
+                      ? "voando…"
                       : mine.last
-                        ? `${ms(mine.last.arrive)} ms${mine.best !== undefined && mine.best < mine.last.arrive ? ` · seu melhor: ${ms(mine.best)} ms` : ""}`
-                        : "Gire até o fantasma e solte as teclas"
+                        ? `${mine.last.touch !== undefined ? `tocou em ${seconds(mine.last.touch)}` : mine.last.side ? "bateu de lado" : "passou da bola"}${mine.best !== undefined && mine.best !== mine.last.touch ? ` · melhor ${seconds(mine.best)}` : ""}`
+                        : `segure ${keyName(input.bindings.keys.boost)} e voe até a bola`
                   }
                 />
               )}
             </div>
+            {shown && <Transport clock={clock} playing={playing} setPlaying={setPlaying} speed={options.speed} onSpeed={(speed) => change({ speed })} />}
+            {mode === "try" && (
+              <p className="mt-2 text-right text-[11px] text-white/40">
+                {running ? "" : "a próxima tecla de voo começa outra tentativa · "}
+                {keyName(input.bindings.keys.reset)} recomeça
+              </p>
+            )}
           </>
         ) : (
           input && (
             <>
               <p className="text-[15px] font-medium">Gire à vontade</p>
               <p className="mt-1 text-white/55">
-                A seta branca é o eixo em volta do qual o carro está girando, apontada pro lado do nariz. Repare como o air roll ({keyName(input.bindings.keys.rollLeft)}/
-                {keyName(input.bindings.keys.rollRight)}) inclina esse eixo quando junta com {keyName(input.bindings.keys.forward)}, {keyName(input.bindings.keys.left)},{" "}
-                {keyName(input.bindings.keys.back)} ou {keyName(input.bindings.keys.right)}.
+                O carro fica parado no ar. A seta branca é o eixo em volta do qual ele está girando, apontada pro lado do nariz. Repare como o air roll (
+                {keyName(input.bindings.keys.rollLeft)}/{keyName(input.bindings.keys.rollRight)}) inclina esse eixo quando junta com {keyName(input.bindings.keys.forward)},{" "}
+                {keyName(input.bindings.keys.left)}, {keyName(input.bindings.keys.back)} ou {keyName(input.bindings.keys.right)}.
               </p>
               <div className="mt-3">
-                <Lane name="Você" team={2} span={240} bindings={input.bindings} live={live} />
+                <TurningLane bindings={input.bindings} />
               </div>
+              <p className="mt-2 text-right text-[11px] text-white/40">{keyName(input.bindings.keys.reset)} volta o carro · arraste pra olhar em volta</p>
             </>
           )
-        )}
-        {input && (
-          <p className="mt-2 text-right text-[11px] text-white/40">
-            {keyName(input.bindings.keys.reset)} recomeça · arraste pra olhar em volta
-          </p>
         )}
       </div>
 
@@ -300,109 +361,231 @@ export function RotationPage({ onClose }: { onClose: () => void }) {
   )
 }
 
-/** What the two ways say about air roll here. */
-function verdict(plain: number, roll: number) {
-  const gain = plain - roll
-  if (gain <= 2) return `Aqui o air roll não ajuda: o mais rápido é ${ms(plain)} ms, sem ele.`
-  return `Aqui o air roll ganha ${ms(gain)} ms: ${ms(roll)} ms com ele, ${ms(plain)} ms sem (${Math.round((gain / plain) * 100)}% mais rápido).`
+/** What the three ways say about air roll here. */
+function verdict(situation: Situation, runs: Record<Way, Run>) {
+  const t = (way: Way) => runs[way].touch ?? Infinity
+  const plain = t("plain")
+  const free = t("free")
+  const directional = t("directional")
+  const best = Math.min(free, directional)
+  if (plain - best <= 2) return `${situation.arrow} Aqui o air roll não ajuda: ${seconds(plain)} com ou sem ele.`
+  if (free <= directional + 2) return `${situation.arrow} Aqui o air roll chega ${ms(plain - best)} ms antes, livre ou direcional: ${seconds(best)}, contra ${seconds(plain)} sem.`
+  const also = plain - free > 2 ? `; o livre, ${ms(plain - free)} ms` : "; o livre não ajuda"
+  return `${situation.arrow} Aqui o air roll direcional chega ${ms(plain - directional)} ms antes: ${seconds(directional)}, contra ${seconds(plain)} sem air roll${also}.`
 }
 
-const KEY_ORDER: Key[] = ["forward", "back", "left", "right", "rollLeft", "rollRight", "powerslide"]
+/** Moves the clock while it plays, looping after a pause at the end. */
+function Ticker({ clock, speed }: { clock: React.RefObject<Clock>; speed: number }) {
+  useFrame((_, delta) => {
+    const c = clock.current
+    if (!c.playing) return
+    c.tick += Math.min(delta, 0.1) * 120 * speed
+    if (c.tick >= c.end + HOLD) c.tick = 0
+  })
+  return null
+}
+
+/** Play, pause, a tick back or ahead, a slider along the whole flight, and the speed. */
+function Transport({
+  clock,
+  playing,
+  setPlaying,
+  speed,
+  onSpeed,
+}: {
+  clock: React.RefObject<Clock>
+  playing: boolean
+  setPlaying: (playing: boolean) => void
+  speed: number
+  onSpeed: (speed: number) => void
+}) {
+  const slider = useRef<HTMLInputElement>(null)
+  const time = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    let frame = 0
+    const loop = () => {
+      frame = requestAnimationFrame(loop)
+      const c = clock.current
+      const tick = Math.min(Math.floor(c.tick), c.end)
+      if (slider.current) {
+        slider.current.max = String(c.end)
+        slider.current.value = String(tick)
+      }
+      if (time.current) time.current.textContent = `${seconds(tick)} / ${seconds(c.end)}`
+    }
+    frame = requestAnimationFrame(loop)
+    return () => cancelAnimationFrame(frame)
+  }, [clock])
+  const by = (ticks: number) => {
+    const c = clock.current
+    c.tick = Math.max(0, Math.min(c.end, Math.floor(c.tick) + ticks))
+    setPlaying(false)
+  }
+  const button = "flex h-8 w-8 items-center justify-center rounded-lg text-white/75 hover:bg-white/10 hover:text-white"
+  return (
+    <div className="mt-2.5 flex items-center gap-1 border-t border-white/10 pt-2.5">
+      <button className={button} onClick={() => ((clock.current.tick = 0), setPlaying(false))} title="Voltar pro começo (Home)" aria-label="Voltar pro começo">
+        <Icon d="M3 2h1.6v10H3zM12 2v10L5.5 7z" />
+      </button>
+      <button className={button} onClick={() => by(-1)} title="Um tick pra trás (←; com Shift, 0,1 s)" aria-label="Um tick pra trás">
+        <Icon d="M10 2.5v9L4 7z" />
+      </button>
+      <button
+        className={`${button} w-10 bg-white/10 text-white`}
+        onClick={() => {
+          const c = clock.current
+          if (!playing && c.tick >= c.end) c.tick = 0
+          setPlaying(!playing)
+        }}
+        title="Tocar ou pausar (espaço)"
+        aria-label={playing ? "Pausar" : "Tocar"}
+      >
+        {playing ? <Icon d="M3.5 2h2.6v10H3.5zM7.9 2h2.6v10H7.9z" /> : <Icon d="M3.5 1.8v10.4L12 7z" />}
+      </button>
+      <button className={button} onClick={() => by(1)} title="Um tick pra frente (→; com Shift, 0,1 s)" aria-label="Um tick pra frente">
+        <Icon d="M4 2.5v9L10 7z" />
+      </button>
+      <input
+        ref={slider}
+        type="range"
+        min={0}
+        step={1}
+        className="mx-2 h-1 flex-1 accent-white"
+        onInput={(event) => {
+          clock.current.tick = Number((event.target as HTMLInputElement).value)
+          setPlaying(false)
+        }}
+        aria-label="Momento do voo"
+      />
+      <span ref={time} className="w-[96px] text-right tabular-nums text-white/60" />
+      <Choices label="">
+        {SPEEDS.map((s) => (
+          <Option key={s} active={speed === s} onClick={() => onSpeed(s)}>
+            {s * 100}%
+          </Option>
+        ))}
+      </Choices>
+    </div>
+  )
+}
+
+function Icon({ d }: { d: string }) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor" aria-hidden>
+      <path d={d} />
+    </svg>
+  )
+}
+
+const KEY_ORDER: Key[] = ["boost", "forward", "back", "left", "right", "powerslide", "rollLeft", "rollRight"]
+
+interface Hold {
+  key: Key
+  from: number
+  to: number
+}
+
+function holdsOf(keys: Key[][]): Hold[] {
+  const holds: Hold[] = []
+  const open = new Map<Key, Hold>()
+  keys.forEach((down, tick) => {
+    const now = new Set(down)
+    for (const [key, hold] of open) if (!now.has(key)) (hold.to = tick), open.delete(key)
+    for (const key of now) if (!open.has(key)) open.set(key, holds[holds.push({ key, from: tick, to: tick + 1 }) - 1])
+  })
+  for (const hold of open.values()) hold.to = keys.length
+  return holds
+}
 
 /**
  * One way's keys along time, on the same scale as the others: a row per key it
- * uses, the moment it's there, and the playhead while it plays.
+ * uses, the moment it touches the ball, and the playhead.
  */
 function Lane({
   name,
-  team,
+  colour,
   run,
+  live,
   span,
   bindings,
-  playhead,
-  live,
-  target,
+  clock,
   note,
 }: {
   name: string
-  team: 0 | 1 | 2
+  colour: string
   run?: Run
+  live?: React.RefObject<Live>
   span: number
   bindings: Bindings
-  playhead?: () => number
-  live?: React.RefObject<Live>
-  /** Your try's way to face, to say how far off it is. */
-  target?: Target
+  clock?: React.RefObject<Clock>
   note?: string
 }) {
   const head = useRef<HTMLDivElement>(null)
-  const [shown, setShown] = useState<Turn[]>()
-  /** How far your try is from the way to face, in degrees. */
-  const [away, setAway] = useState<number>()
-  // The playhead moves without React; your try's keys are read back a few times a second.
+  const [flying, setFlying] = useState<Key[][]>()
   useEffect(() => {
     let frame = 0
     let last = 0
     const loop = (time: number) => {
       frame = requestAnimationFrame(loop)
-      if (head.current && playhead) {
-        const tick = playhead()
+      if (head.current && clock) {
+        const tick = Math.min(clock.current.tick, clock.current.end)
         head.current.style.left = `${Math.min(100, (tick / span) * 100)}%`
-        head.current.style.opacity = tick <= span ? "1" : "0"
       }
       if (live && time - last > 60) {
         last = time
-        setShown(live.current.phase === "ready" ? undefined : [...live.current.turns])
-        if (target) setAway(Math.round(off(live.current.s, target)))
+        setFlying(live.current.phase === "ready" ? undefined : [...live.current.keys])
       }
     }
     frame = requestAnimationFrame(loop)
     return () => cancelAnimationFrame(frame)
-  }, [playhead, live, span, target])
+  }, [clock, live, span])
 
-  // Turning freely, the keys scroll by: the last `span` ticks.
-  const turns = live ? (target ? (shown ?? []) : (shown ?? []).slice(-span)) : (run?.turns ?? [])
-  const holds = holdsOf(turns, bindings.invertPitch)
-  const keys = KEY_ORDER.filter((key) => holds.some((hold) => hold.key === key))
-  const colour = team === 0 ? "bg-[#85a7ff]" : team === 1 ? "bg-[#ff9d4d]" : "bg-white/85"
+  const keys = live ? (flying ?? []) : (run?.keys ?? [])
+  const holds = holdsOf(keys)
+  const rows = KEY_ORDER.filter((key) => holds.some((hold) => hold.key === key))
   const at = (tick: number) => `${Math.min(100, (tick / span) * 100)}%`
-  const arrive = live ? undefined : run?.arrive
+  const touch = live ? undefined : run?.touch
 
   return (
-    <div className="grid grid-cols-[124px_1fr] items-center gap-3">
+    <div className="grid grid-cols-[150px_1fr] items-center gap-3">
       <div>
         <p className="flex items-center gap-1.5 text-white/85">
-          <span className={`h-2 w-2 rounded-full ${colour}`} />
+          <span className="h-2 w-2 rounded-full" style={{ background: colour }} />
           {name}
         </p>
-        <p className="mt-0.5 tabular-nums text-white/50">{live && target && away !== undefined && shown ? `a ${away}° do destino` : (note ?? (arrive !== undefined ? `${ms(arrive)} ms` : ""))}</p>
+        <p className="mt-0.5 tabular-nums text-white/50">{note ?? (touch !== undefined ? `tocou em ${seconds(touch)}` : "")}</p>
       </div>
-      <div className="relative min-h-[28px] rounded-lg bg-white/[0.04] py-1">
-        {keys.map((key) => (
-          <div key={key} className="relative h-[18px]">
+      <div className="relative min-h-[24px] rounded-lg bg-white/[0.04] py-0.5">
+        {rows.map((key) => (
+          <div key={key} className="relative h-[14px]">
             <span className="absolute -left-0.5 top-0 z-10 -translate-x-full pr-1 text-white/60">
               <Cap code={bindings.keys[key]} />
             </span>
             {holds
               .filter((hold) => hold.key === key)
               .map((hold, index) => (
-                <span key={index} className={`absolute top-[3px] h-3 rounded-sm ${colour} opacity-80`} style={{ left: at(hold.from), width: `calc(${at(hold.to)} - ${at(hold.from)})` }} />
+                <span
+                  key={index}
+                  className="absolute top-[3px] h-2 rounded-sm opacity-80"
+                  style={{ left: at(hold.from), width: `calc(${at(hold.to)} - ${at(hold.from)})`, background: colour }}
+                />
               ))}
           </div>
         ))}
-        {arrive !== undefined && (
-          <span className="absolute inset-y-0 w-0.5 bg-white" style={{ left: at(arrive) }} title={`Chegou: ${ms(arrive)} ms`}>
-            <span className="absolute -top-0.5 left-1 whitespace-nowrap text-[10px] text-white/70">chegou</span>
-          </span>
+        {touch !== undefined && (
+          <span className="absolute inset-y-0 w-0.5 bg-white" style={{ left: at(touch) }} title={`Tocou: ${seconds(touch)}`} />
         )}
-        {playhead && <div ref={head} className="pointer-events-none absolute inset-y-0 w-px bg-white/50" />}
+        {clock && <div ref={head} className="pointer-events-none absolute inset-y-0 w-px bg-white/60" />}
         {[...Array(Math.floor(span / 12) + 1).keys()].map((n) => (
-          <span key={n} className="absolute bottom-0 h-1 w-px bg-white/15" style={{ left: at(n * 12) }} />
+          <span key={n} className={`absolute bottom-0 w-px ${n % 10 ? "h-1 bg-white/15" : "h-2 bg-white/30"}`} style={{ left: at(n * 12) }} />
         ))}
       </div>
     </div>
   )
 }
+
+/** The game's uu (Z up) as the scene's metres (Y up). */
+const scene = (v: number[], to = new Vector3()) => to.set(v[0] / 100, v[2] / 100, v[1] / 100)
 
 const basis = new Matrix4()
 const fwd = new Vector3()
@@ -411,59 +594,123 @@ const rightward = new Vector3()
 
 /** A car's axes in the game (Z up) as a scene rotation (Y up), the car's own X ahead, Y up, Z right. */
 function quaternionOf(s: { forward: number[]; up: number[]; right: number[] }, out: Quaternion) {
-  const scene = (v: number[], to: Vector3) => to.set(v[0], v[2], v[1])
-  return out.setFromRotationMatrix(basis.makeBasis(scene(s.forward, fwd), scene(s.up, upward), scene(s.right, rightward)))
+  const axis = (v: number[], to: Vector3) => to.set(v[0], v[2], v[1])
+  return out.setFromRotationMatrix(basis.makeBasis(axis(s.forward, fwd), axis(s.up, upward), axis(s.right, rightward)))
 }
 
-/** The target's roof when only the nose matters: whichever is nearest to where the car's roof would be. */
-function targetAxes(target: Target, arrived: Spin) {
-  const f = target.forward
-  let u = target.up ?? arrived.up
-  if (!target.up) {
-    const along = u[0] * f[0] + u[1] * f[1] + u[2] * f[2]
-    u = [u[0] - along * f[0], u[1] - along * f[1], u[2] - along * f[2]]
-    const length = Math.hypot(u[0], u[1], u[2]) || 1
-    u = u.map((x) => x / length)
-  }
-  // right = up × forward in the game's left-handed axes, as `level()` has it: forward +x, right +y, up +z.
-  const r = [u[1] * f[2] - u[2] * f[1], u[2] * f[0] - u[0] * f[2], u[0] * f[1] - u[1] * f[0]]
-  return { forward: f, up: u, right: r }
+/**
+ * Lifts what the camera sees to the part of the screen above the panel: the
+ * picture is drawn as if the screen went `below` of its height further down.
+ */
+function useLift(below: number, fov: number) {
+  const camera = useThree((state) => state.camera) as PerspectiveCamera
+  const { width, height } = useThree((state) => state.size)
+  useEffect(() => {
+    camera.fov = fov
+    camera.setViewOffset(width, height, 0, height * below, width, height)
+    camera.updateProjectionMatrix()
+  }, [camera, width, height, below, fov])
 }
 
-/** A plan playing in its lane, on the shared clock, looping with a pause once both are done. */
-function Watched({ run, other, team, lane, target, clock, speed }: { run: Run; other: Run; team: 0 | 1; lane: number; target: Target; clock: React.RefObject<{ tick: number }>; speed: number }) {
-  const car = useRef<Group>(null)
-  const ghost = useRef<Group>(null)
-  const spin = useRef<Spin>(run.frames[0])
-  const end = Math.max(run.frames.length, other.frames.length) + 60
-  const arrived = run.frames[Math.min(run.arrive, run.frames.length - 1)]
-  const goal = useMemo(() => quaternionOf(targetAxes(target, arrived), new Quaternion()), [target, arrived])
+/**
+ * Behind the start, a little above, looking down the path the car would take
+ * holding only boost: the ball shows off it the way the situation's arrow points.
+ */
+function Framing({ situation }: { situation: Situation }) {
+  const camera = useThree((state) => state.camera)
+  const controls = useThree((state) => state.controls) as Orbit | null
+  useLift(0.2, 50)
+  useEffect(() => {
+    const at = scene(PASS)
+    const start = scene(START.pos)
+    const ahead = scene(START.forward).normalize()
+    const up = scene(START.up).normalize()
+    camera.position.copy(start).addScaledVector(ahead, -8).addScaledVector(up, 1.5)
+    camera.lookAt(at)
+    if (controls) {
+      controls.target.copy(at)
+      controls.update()
+    }
+  }, [situation, camera, controls])
+  return null
+}
 
-  useFrame((_, delta) => {
-    // Only the first lane moves the clock.
-    if (team === 0) clock.current.tick = (clock.current.tick + Math.min(delta, 0.1) * 120 * speed) % end
-    const tick = Math.floor(clock.current.tick)
-    const s = run.frames[Math.min(tick, run.frames.length - 1)]
-    spin.current = s
-    if (car.current) quaternionOf(s, car.current.quaternion)
-    if (ghost.current) ghost.current.quaternion.copy(goal)
-  })
+/** Turning in place: close behind the car, a little to its left. */
+function FreeFraming() {
+  const camera = useThree((state) => state.camera)
+  const controls = useThree((state) => state.controls) as Orbit | null
+  useLift(0, 42)
+  useEffect(() => {
+    camera.position.set(-5.2, 1.2, 0)
+    if (controls) {
+      controls.target.set(0, -0.75, 0)
+      controls.update()
+    }
+  }, [camera, controls])
+  return null
+}
 
+const BALL = `${import.meta.env.BASE_URL}models/ball.glb`
+
+function BallModel({ at }: { at: number[] }) {
+  const { scene: model } = useGLTF(BALL)
+  const ball = useMemo(() => model.clone(true), [model])
+  const scale = useMemo(() => BALL_RADIUS / 100 / (new Box3().setFromObject(model).getSize(new Vector3()).x / 2), [model])
   return (
-    <group position={[0, 0, lane]}>
-      <CarModel ref={car} team={team} />
-      <GhostModel ref={ghost} />
-      <Aim target={target} />
-      <SpinAxis spin={spin} />
+    <group position={scene(at)}>
+      <group scale={scale}>
+        <primitive object={ball} />
+      </group>
     </group>
   )
 }
 
-/** Your try: your keys tick the car at the physics' own 120 a second (slower if asked), from your first press. */
-function Trying({
+/** Where the car goes holding only boost: the path the ball is off. */
+function StraightPath() {
+  const points = useMemo(() => {
+    const s = copyFlight(START)
+    const out = [scene(s.pos)]
+    for (let i = 0; i < 150; i++) {
+      fly(s, STILL, true, 0)
+      if (i % 3 === 2) out.push(scene(s.pos))
+    }
+    return out
+  }, [])
+  return <Line points={points} color="#ffffff" lineWidth={1} dashed dashSize={0.4} gapSize={0.3} transparent opacity={0.4} />
+}
+
+/** A run's whole path, as a line. */
+function Path({ run, colour, faint }: { run: Run; colour: string; faint?: boolean }) {
+  const points = useMemo(() => run.frames.filter((_, i) => i % 2 === 0 || i === run.frames.length - 1).map((f) => scene(f.pos)), [run])
+  return <Line points={points} color={colour} lineWidth={faint ? 1.5 : 3} transparent opacity={faint ? 0.35 : 0.85} />
+}
+
+/** A run's car on the shared clock; it stays where it touched the ball. */
+function Flown({ run, body, clock, boosting }: { run: Run; body: string; clock: React.RefObject<Clock>; boosting?: boolean }) {
+  const car = useRef<Group>(null)
+  const flame = useRef<Group>(null)
+  useFrame(() => {
+    const tick = Math.min(Math.floor(clock.current.tick), run.frames.length - 1)
+    const s = run.frames[tick]
+    if (!car.current) return
+    scene(s.pos, car.current.position)
+    quaternionOf(s, car.current.quaternion)
+    const done = run.touch !== undefined && tick >= run.touch
+    if (flame.current) flame.current.visible = !done && (boosting || (run.keys[tick]?.includes("boost") ?? false))
+  })
+  return (
+    <group ref={car}>
+      <CarModel body={body} />
+      <Flame ref={flame} />
+    </group>
+  )
+}
+
+/** Your try: your keys fly the car at the physics' own 120 a second (slower if asked), from your first press. */
+function Flying({
   input,
   live,
-  target,
+  ball,
   speed,
   paused,
   onStart,
@@ -472,7 +719,7 @@ function Trying({
 }: {
   input: Input
   live: React.RefObject<Live>
-  target?: Target
+  ball: number[]
   speed: number
   paused: boolean
   onStart: () => void
@@ -480,83 +727,78 @@ function Trying({
   onReset: () => void
 }) {
   const car = useRef<Group>(null)
-  const ghost = useRef<Group>(null)
-  const spin = useRef<Spin>(live.current.s)
-  const goal = useMemo(() => (target ? quaternionOf(targetAxes(target, level()), new Quaternion()) : undefined), [target])
+  const flame = useRef<Group>(null)
+  const trail = useRef<React.ComponentRef<typeof Line>>(null)
+  const boosting = useRef(false)
 
   useFrame(() => {
     const now = performance.now()
     while (input.reset > 0) {
       input.reset--
-      live.current = fresh(now)
+      live.current = freshFlight(now)
       onReset()
     }
     let l = live.current
     const interval = 1000 / 120 / speed
-    // A try starts on a fresh press, every key let go first; once one is done, the next press starts another from level.
+    // A try starts on a fresh press, every key let go first; once one is done, the next press starts another.
     if (!paused && (l.phase === "ready" || l.phase === "done")) {
-      const clear = input.allUpSince(l.from, TURN_KEYS)
-      const first = clear === undefined ? undefined : input.firstPressAfter(clear, TURN_KEYS)
+      const clear = input.allUpSince(l.from, FLY_KEYS)
+      const first = clear === undefined ? undefined : input.firstPressAfter(clear, FLY_KEYS)
       if (first !== undefined) {
-        if (l.phase === "done") live.current = l = fresh(first)
+        if (l.phase === "done") live.current = l = freshFlight(first)
         l.phase = "running"
         l.next = first
         onStart()
       }
     }
     if (paused) l.next = l.next === undefined ? undefined : now
-    while (!paused && l.phase !== "ready" && l.next !== undefined && l.next <= now) {
-      // Each tick is played with the keys of its own moment, so a slow frame changes nothing; only far
-      // behind (a hidden tab) are ticks skipped, up to a second's worth.
+    while (!paused && l.phase === "running" && l.next !== undefined && l.next <= now) {
+      // Each tick is flown with the keys of its own moment, so a slow frame changes nothing.
       if (now - l.next > 120 * interval) l.next = now - 120 * interval
       const held = input.heldKeysAt(l.next) as Set<Key>
       const c = controlsFor(held, input.bindings.invertPitch)
-      const turn = l.phase === "running" ? { pitch: c.pitch, yaw: c.yaw, roll: c.roll } : STILL
-      step(l.s, turn)
+      fly(l.s, { pitch: c.pitch, yaw: c.yaw, roll: c.roll }, c.boost, c.throttle)
+      boosting.current = l.s.boosting >= 0
       l.next += interval
-      if (l.phase !== "running") continue
-      l.turns.push(turn)
-      if (!target) {
-        // Turning freely: only the last few seconds are kept, for the keys along time.
-        if (l.turns.length > 1200) l.turns.splice(0, 600)
-        continue
-      }
-      const within = off(l.s, target) <= target.tolerance
-      l.since = !within ? -1 : l.since < 0 ? l.turns.length : l.since
-      // There, once every key is up and letting it settle keeps it there.
-      if (within && !turn.pitch && !turn.yaw && !turn.roll && play(l.s, [], target).arrive === 0) {
+      l.keys.push(FLY_KEYS.filter((key) => held.has(key)))
+      l.frames.push(copyFlight(l.s))
+      const touched = hit(l.s, ball)
+      if (touched || l.keys.length >= LIMIT) {
         l.phase = "done"
         // The next try waits a moment, so the last key of this one doesn't start it.
         l.from = l.next + 400
-        onDone({ frames: [], turns: [...l.turns], arrive: l.since })
+        onDone({ frames: l.frames, keys: l.keys, touch: touched > 0 ? l.keys.length : undefined, side: touched < 0 })
       }
     }
-    spin.current = l.s
-    if (car.current) quaternionOf(l.s, car.current.quaternion)
-    if (ghost.current && goal) ghost.current.quaternion.copy(goal)
+    if (car.current) {
+      car.current.visible = l.phase !== "done"
+      scene(l.s.pos, car.current.position)
+      quaternionOf(l.s, car.current.quaternion)
+    }
+    if (flame.current) flame.current.visible = l.phase === "running" && boosting.current
+    if (trail.current) {
+      trail.current.visible = l.phase === "running" && l.frames.length > 2
+      if (trail.current.visible) {
+        const points: number[] = []
+        for (let i = 0; i < l.frames.length; i += 2) points.push(l.frames[i].pos[0] / 100, l.frames[i].pos[2] / 100, l.frames[i].pos[1] / 100)
+        trail.current.geometry.setPositions(points)
+      }
+    }
   })
 
   return (
-    <group>
-      <CarModel ref={car} team={0} />
-      {target?.up && <GhostModel ref={ghost} />}
-      {target && <Aim target={target} />}
-      <SpinAxis spin={spin} />
-    </group>
+    <>
+      <group ref={car}>
+        <CarModel body={YOU.body} />
+        <Flame ref={flame} />
+      </group>
+      <Line ref={trail} points={[0, 0, 0, 0, 0, 0.01]} color={YOU.colour} lineWidth={2.5} transparent opacity={0.8} />
+    </>
   )
 }
 
-function CarModel({ ref, team }: { ref: React.Ref<Group>; team: 0 | 1 }) {
-  const { model } = useCarModel("octane", team)
-  return (
-    <group ref={ref}>
-      <primitive object={model} />
-    </group>
-  )
-}
-
-/** The way to face, as a see-through white car. */
-function GhostModel({ ref }: { ref: React.Ref<Group> }) {
+/** A car painted `body`. */
+function CarModel({ body }: { body: string }) {
   const { model } = useCarModel("octane", 0)
   useMemo(
     () =>
@@ -564,37 +806,74 @@ function GhostModel({ ref }: { ref: React.Ref<Group> }) {
         const mesh = part as Mesh
         if (!mesh.isMesh) return
         const material = mesh.material as MeshStandardMaterial
-        material.color.set("#ffffff")
-        material.transparent = true
-        material.opacity = 0.18
-        material.depthWrite = false
-        mesh.castShadow = false
+        if (/Body/.test(material.name)) material.color.set(body)
       }),
-    [model],
+    [model, body],
   )
+  return <primitive object={model} />
+}
+
+/** The boost's flame out of the back of the car, as the replays' cars have it. */
+function Flame({ ref }: { ref: React.Ref<Group> }) {
   return (
-    <group ref={ref}>
-      <primitive object={model} />
+    <group ref={ref} position={[0.1388 - 0.59, 0.22, 0]} rotation-z={Math.PI / 2}>
+      <mesh position-y={0.28}>
+        <coneGeometry args={[0.11, 0.56, 16, 1, true]} />
+        <meshBasicMaterial color="#ff7a1a" transparent opacity={0.55} blending={AdditiveBlending} depthWrite={false} />
+      </mesh>
+      <mesh position-y={0.16}>
+        <coneGeometry args={[0.06, 0.32, 12, 1, true]} />
+        <meshBasicMaterial color="#fff1b8" transparent opacity={0.9} blending={AdditiveBlending} depthWrite={false} />
+      </mesh>
     </group>
   )
 }
 
-/** Where the nose should point: a line out from the car and a ring at its end. */
-function Aim({ target }: { target: Target }) {
-  const direction = useMemo(() => new Vector3(target.forward[0], target.forward[2], target.forward[1]), [target])
-  const rotation = useMemo(() => new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), direction), [direction])
+/** Turning in place: the car, and the keys of the last few seconds for the lane to read back. */
+const turning = { s: level(), keys: [] as Key[][] }
+
+/** The car hanging in the air, turned by your keys at 120 a second, with the axis it spins around. */
+function Turning({ input, paused }: { input: Input; paused: boolean }) {
+  const car = useRef<Group>(null)
+  const spin = useRef<Spin>(turning.s)
+  const next = useRef<number>(undefined)
+  useFrame(() => {
+    const now = performance.now()
+    while (input.reset > 0) {
+      input.reset--
+      turning.s = level()
+    }
+    if (paused || next.current === undefined) next.current = now
+    while (next.current <= now) {
+      if (now - next.current > 1000) next.current = now - 1000
+      const held = input.heldKeysAt(next.current) as Set<Key>
+      const c = controlsFor(held, input.bindings.invertPitch)
+      step(turning.s, { pitch: c.pitch, yaw: c.yaw, roll: c.roll })
+      turning.keys.push(FLY_KEYS.filter((key) => key !== "boost" && held.has(key)))
+      if (turning.keys.length > 1200) turning.keys.splice(0, 600)
+      next.current += 1000 / 120
+    }
+    spin.current = turning.s
+    if (car.current) quaternionOf(turning.s, car.current.quaternion)
+  })
   return (
-    <group quaternion={rotation}>
-      <mesh position={[0, 1.4, 0]}>
-        <cylinderGeometry args={[0.006, 0.006, 2, 6]} />
-        <meshBasicMaterial color="#ffffff" transparent opacity={0.35} />
-      </mesh>
-      <mesh position={[0, 2.4, 0]} rotation-x={Math.PI / 2}>
-        <torusGeometry args={[0.12, 0.012, 8, 32]} />
-        <meshBasicMaterial color="#ffffff" transparent opacity={0.7} />
-      </mesh>
+    <group>
+      <group ref={car}>
+        <CarModel body="#2f6bff" />
+      </group>
+      <SpinAxis spin={spin} />
     </group>
   )
+}
+
+/** Turning in place, the keys scroll by: the last two seconds. */
+function TurningLane({ bindings }: { bindings: Bindings }) {
+  const [keys, setKeys] = useState<Key[][]>([])
+  useEffect(() => {
+    const timer = setInterval(() => setKeys(turning.keys.slice(-240)), 60)
+    return () => clearInterval(timer)
+  }, [])
+  return <Lane name="Você" colour={YOU.colour} run={{ frames: [], keys }} span={240} bindings={bindings} />
 }
 
 const along = new Vector3()
@@ -636,20 +915,23 @@ function SpinAxis({ spin }: { spin: React.RefObject<Spin> }) {
   )
 }
 
-/** A floor far below, so up and down read; the arrow on it points ahead, where the car starts facing. */
-function Floor() {
+/** A floor far below, so up and down read; turning in place, an arrow on it points ahead, where the car starts facing. */
+function Floor({ y, arrow }: { y: number; arrow?: boolean }) {
   return (
-    <group position={[0, -1.8, 0]}>
-      <gridHelper args={[40, 40, "#1d3166", "#101c3d"]} />
-      <mesh position={[3, 0.01, 0]} rotation-x={-Math.PI / 2}>
-        <planeGeometry args={[3, 0.04]} />
-        <meshBasicMaterial color="#85a7ff" transparent opacity={0.5} />
-      </mesh>
-      <mesh position={[4.6, 0.01, 0]} rotation={[-Math.PI / 2, 0, -Math.PI / 2]}>
-        <circleGeometry args={[0.12, 3]} />
-        <meshBasicMaterial color="#85a7ff" transparent opacity={0.5} />
-      </mesh>
+    <group position={[0, y, 0]}>
+      <gridHelper args={[arrow ? 40 : 120, arrow ? 40 : 60, "#1d3166", "#101c3d"]} />
+      {arrow && (
+        <>
+          <mesh position={[3, 0.01, 0]} rotation-x={-Math.PI / 2}>
+            <planeGeometry args={[3, 0.04]} />
+            <meshBasicMaterial color="#85a7ff" transparent opacity={0.5} />
+          </mesh>
+          <mesh position={[4.6, 0.01, 0]} rotation={[-Math.PI / 2, 0, -Math.PI / 2]}>
+            <circleGeometry args={[0.12, 3]} />
+            <meshBasicMaterial color="#85a7ff" transparent opacity={0.5} />
+          </mesh>
+        </>
+      )}
     </group>
   )
 }
-
