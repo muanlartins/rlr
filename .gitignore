@@ -6,3 +6,5 @@ assets-src
 samples
 physics/.rocketsim
 physics/.obj
+tools/techniques/out/
+tsconfig.tsbuildinfo

@@ -55,6 +55,67 @@ partida para comparar, boost infinito e os controles (qualquer botão ou tecla,
 a zona morta do analógico, inclinação invertida; guardados no navegador).
 `?play` é o free play: um carro, a bola, boost infinito.
 
+## Técnicas (experimental)
+
+Para treinar o tempo de cada tecla no teclado e mouse, por enquanto o
+speedflip: "Técnicas" na página inicial, ou `?tecnicas`. Do kickoff do meio ou
+de uma diagonal (33 de boost) até a bola, com o flip para qualquer lado. No
+teclado, a diagonal do flip vem do air roll direcional (Acelerar + air roll
+segurado desde o começo), não da seta pro lado: o jogo soma yaw e roll para a
+direção do flip. Os outros jeitos de chegar na bola ficam só para comparar o
+tempo:
+
+| Até a bola | Do meio | Da diagonal |
+|---|---|---|
+| Speedflip | 2,483 s | 1,91 s |
+| Front flip cancelado | 2,445 s | |
+| Front flip | 2,528 s | |
+| Só boost | 2,624 s | 2,22 s |
+
+- **As teclas não foram escritas à mão.** Para cada técnica, uma busca joga
+  milhares de variações na mesma física do free play (o RocketSim) e fica com a
+  que chega na bola mais cedo, caindo de rodas e de frente para ela. A busca
+  prefere receitas que não desmoronam com 8 ms de erro no pulo, no flip ou no
+  cancelamento, e o que não ajuda (uma tecla que ganha menos de um terço de tick)
+  sai da receita.
+- **A folga de cada momento** é quanto ele (e tudo depois dele) pode vir antes
+  ou depois e o carro ainda chegar caindo de rodas, no máximo um tick (8 ms)
+  mais tarde. No speedflip, o cancelamento (trocar Acelerar por Ré) tem que vir
+  no tick seguinte ao flip.
+- **Ver** mostra a receita se executando, em loop, num mapa das teclas: uma
+  linha por tecla, com as suas teclas (que acendem quando você aperta).
+  **Treinar** começa na sua primeira tecla e grava o que você apertou tick a
+  tick, com o carro da receita como fantasma ao lado. O speedflip treina em
+  etapas que vão somando: 1 (ângulo e pulo), 1+2 (até o cancel) e 1+2+3 (tudo);
+  a página aperta as teclas que ainda não são suas. Depois de cada tentativa, o
+  que saiu fora da folga aparece em palavras ("aperte S 17 ms mais cedo") e no
+  mapa. A velocidade (até 25%) e o áudio ajudam a pegar o ritmo: um bipe na
+  hora de cada tecla sua, um tom por tecla, com dois tiques de aviso antes de
+  cada pulo.
+- Depois de cair, mirar na bola é com você: a receita mostra os toques de
+  Esquerda/Direita que a busca usou, tracejados, e eles não contam nota. Numa
+  etapa, depois de cair, a página mira por você.
+- `pnpm techniques` refaz as receitas (alguns minutos) em
+  `src/techniques/recipes.ts`.
+- **Do jogo** analisa os seus kickoffs de verdade. No Windows, o gravador de
+  teclas (`tools/teclas/rlr-teclas.bat`, dois cliques) anota cada tecla e
+  botão do mouse, com o horário em fração de milissegundo, só enquanto o Rocket
+  League está na frente. Jogue com ele aberto e salve o replay da partida: ele
+  vê o replay chegar e junta replay e teclas num `jogo-….rlr`, o único arquivo
+  que a página pede (sem ele, dá pra escolher o .replay e o .tsv juntos). Os pulos dizem qual carro é o seu
+  e como os relógios se alinham. Cada kickoff é refeito na física com as suas
+  teclas, e o ajuste mostra a que distância (em uu) a física ficou do replay. A
+  lista dá o tempo até a bola no jogo e a distância para a receita, com o
+  melhor marcado. Escolhendo um, o carro executa as suas teclas, o replay vai
+  ao lado como fantasma laranja e a receita como fantasma azul, e o mapa
+  compara as suas teclas com as da receita. As teclas são lidas pelos Controles
+  do RLR, que têm que ser iguais às do jogo.
+
+Tudo isso é a física do RocketSim, não o jogo: vale conferir no jogo. O
+speedflip no controle usa uma diagonal mais fechada (15–30°), que o teclado não
+tem; na mesma física, diagonais assim ficaram a 1–2 ticks do front flip
+cancelado, e a de 45° uns 6 ticks atrás.
+
 ## A prancheta
 
 Uma prancheta tática no mesmo campo, sem replay: "Abrir a prancheta" na página
