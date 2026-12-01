@@ -9,7 +9,7 @@ import type { View } from "./scene/cameras"
 import { TEAMS } from "./scene/field"
 import { Scene } from "./scene/scene"
 import { Announcer } from "./ui/announcer"
-import { ArrowIcon, BoardIcon, CircleIcon, ClearIcon, FullScreenIcon, OrbitIcon, OverheadIcon, PenIcon, StudioIcon } from "./ui/icons"
+import { ArrowIcon, BoardIcon, KeysIcon, ReplayIcon, CircleIcon, ClearIcon, FullScreenIcon, OrbitIcon, OverheadIcon, PenIcon, StudioIcon } from "./ui/icons"
 import { PlayFromHere, Segment, ToolButton } from "./ui/toolbar"
 import { PlayPage, type From } from "./play/play"
 import { BoostGauge } from "./ui/boost"
@@ -24,7 +24,11 @@ import { GOAL_LEAD, Timeline } from "./ui/timeline"
 
 type State = { status: "empty" } | { status: "loading"; name: string } | { status: "error"; message: string } | { status: "ready"; replay: Replay }
 
-export function App() {
+/** Files that belong to Técnicas: a jogo-….rlr, or a replay with its keys. */
+const forTechniques = (files: File[]) => files.some((file) => /\.(rlr|tsv|txt)$/i.test(file.name))
+
+/** The home, the replays and the board; `onTechniques` opens Técnicas with files dropped or picked here. */
+export function App({ onTechniques }: { onTechniques: (files: File[]) => void }) {
   const [state, setState] = useState<State>({ status: "empty" })
   // A link to a board (#board=…) opens it.
   const [board, setBoard] = useState<Board | undefined>(() => decode(location.hash.match(/^#board=(.+)$/)?.[1] ?? ""))
@@ -40,6 +44,8 @@ export function App() {
   const [finding, setFinding] = useState<string>()
   /** Playing a replay's moment as one of its players. */
   const [playing, setPlaying] = useState<From>()
+  /** A file is being dragged over the home. */
+  const [dragging, setDragging] = useState(false)
 
   const open = useCallback(async (bytes: Promise<ArrayBuffer>, name: string) => {
     setState({ status: "loading", name })
@@ -99,21 +105,31 @@ export function App() {
   useEffect(() => {
     const onDrop = (event: DragEvent) => {
       event.preventDefault()
-      const file = event.dataTransfer?.files[0]
-      if (file && isVideo(file)) setVod(file)
+      setDragging(false)
+      const files = [...(event.dataTransfer?.files ?? [])]
+      const file = files[0]
+      if (forTechniques(files)) onTechniques(files)
+      else if (file && isVideo(file)) setVod(file)
       else if (file) {
         setCurrent(undefined)
         void open(file.arrayBuffer(), file.name)
       }
     }
-    const onDragOver = (event: DragEvent) => event.preventDefault()
+    const onDragOver = (event: DragEvent) => {
+      event.preventDefault()
+      if (event.dataTransfer?.types.includes("Files")) setDragging(true)
+    }
+    // Leaving the window, not just one element for another.
+    const onDragLeave = (event: DragEvent) => event.relatedTarget === null && setDragging(false)
     window.addEventListener("drop", onDrop)
     window.addEventListener("dragover", onDragOver)
+    window.addEventListener("dragleave", onDragLeave)
     return () => {
       window.removeEventListener("drop", onDrop)
       window.removeEventListener("dragover", onDragOver)
+      window.removeEventListener("dragleave", onDragLeave)
     }
-  }, [open])
+  }, [open, onTechniques])
 
   if (playing) {
     const back = () => {
@@ -150,57 +166,68 @@ export function App() {
     const playMoment = (time: number, car: number, goal?: Goal) => setPlaying({ replay: state.replay, time: inPlay(state.replay, time), car, goal })
     return <Player key={state.replay.name} replay={state.replay} at={resume} onBoard={openBoard} onPlay={playMoment} vod={vod} onVod={setVod} picker={short ? undefined : picker} short={shortProps} />
   }
+  const pickReplay = (files: File[]) => {
+    if (forTechniques(files)) return onTechniques(files)
+    if (!files[0]) return
+    setCurrent(undefined)
+    void open(files[0].arrayBuffer(), files[0].name)
+  }
+  const loading = state.status === "loading"
   return (
-    <main className="relative grid h-screen place-items-center bg-[#050a1a] text-[#f4f5f7]">
-      <div className="w-full text-center">
+    <main className="relative flex min-h-screen flex-col items-center justify-center bg-[#050a1a] px-6 py-16 text-[#f4f5f7]">
+      <header className="text-center">
         <h1 className="text-4xl font-medium tracking-tight">
           R<span className="text-[#85a7ff]">L</span>R
         </h1>
-        <p className="mt-1 text-[13px] uppercase tracking-[0.2em] text-white/40">Rocket League Replay</p>
-        <p className="mt-3 text-white/60">
-          {state.status === "loading" ? `Lendo ${state.name}…` : state.status === "error" ? state.message : "Solte um arquivo .replay do Rocket League em qualquer lugar, ou"}
-        </p>
-        {state.status !== "loading" && (
-          <div className="mt-5 flex items-center justify-center gap-3">
-            <label className="inline-block cursor-pointer rounded-full bg-[#f4f5f7] px-5 py-2 font-medium text-[#002fa7]">
-              Escolher um replay
-              <input
-                type="file"
-                accept=".replay"
-                className="hidden"
-                onChange={(event) => {
-                  const file = event.target.files?.[0]
-                  if (file) {
-                    setCurrent(undefined)
-                    void open(file.arrayBuffer(), file.name)
-                  }
-                }}
-              />
-            </label>
-            <button onClick={() => setBoard(savedBoard() ?? kickoff(2))} className="rounded-full border border-white/25 px-5 py-2 font-medium text-[#f4f5f7] hover:bg-white/10">
-              Abrir a prancheta
-            </button>
-            <a href="?tecnicas" className="rounded-full border border-white/25 px-5 py-2 font-medium text-[#f4f5f7] hover:bg-white/10">
-              Técnicas
-            </a>
+        <p className="mt-2 text-white/55">Rocket League: o que o jogo não te mostra.</p>
+      </header>
+
+      {library ? (
+        <div className="mt-10 w-full">
+          <LibraryList
+            library={library}
+            current={current && { date: current.live.date, number: current.match.number }}
+            onOpen={(live, match) => (setShort(undefined), openMatch(live, match))}
+            onShorts={shorts}
+            onClose={() => setLibrary(undefined)}
+          />
+          {finding && <p className="mt-3 text-center text-[13px] text-white/60">{finding}</p>}
+        </div>
+      ) : (
+        <>
+          <div className="mt-10 grid w-full max-w-4xl gap-4 md:grid-cols-3">
+            <Door
+              icon={<ReplayIcon />}
+              title="Replays"
+              text="A partida em 3D, de qualquer câmera: pause, desenhe por cima e jogue o lance de novo."
+              note={loading ? `Lendo ${(state as { name: string }).name}…` : state.status === "error" ? state.message : undefined}
+            >
+              <label className={`inline-flex cursor-pointer items-center rounded-full bg-[#f4f5f7] px-4 py-1.5 text-[13px] font-medium text-[#002fa7] ${loading ? "pointer-events-none opacity-50" : ""}`}>
+                Escolher um replay
+                <input type="file" accept=".replay,.rlr" className="hidden" onChange={(event) => pickReplay([...(event.target.files ?? [])])} />
+              </label>
+              <LibraryButtons onLibrary={setLibrary} quiet />
+            </Door>
+            <Door icon={<BoardIcon />} title="Prancheta" text="Monte a jogada: carros, bola e setas no campo, com um link pra mandar pra alguém.">
+              <button onClick={() => setBoard(savedBoard() ?? kickoff(2))} className={DOOR_BUTTON}>
+                Abrir a prancheta
+              </button>
+            </Door>
+            <Door icon={<KeysIcon />} title="Técnicas" text="O speedflip tecla por tecla, e os seus de verdade, do replay com as teclas gravadas.">
+              <button onClick={() => onTechniques([])} className={DOOR_BUTTON}>
+                Abrir as técnicas
+              </button>
+            </Door>
           </div>
-        )}
-        {state.status !== "loading" &&
-          (library ? (
-            <div className="mt-10">
-              <LibraryList
-                library={library}
-                current={current && { date: current.live.date, number: current.match.number }}
-                onOpen={(live, match) => (setShort(undefined), openMatch(live, match))}
-                onShorts={shorts}
-                onClose={() => setLibrary(undefined)}
-              />
-              {finding && <p className="mt-3 text-[13px] text-white/60">{finding}</p>}
-            </div>
-          ) : (
-            <LibraryButtons onLibrary={setLibrary} />
-          ))}
-      </div>
+          <p className="mt-6 text-[13px] text-white/40">Ou solte um .replay ou um jogo-….rlr em qualquer lugar da página.</p>
+        </>
+      )}
+
+      {dragging && (
+        <div className="pointer-events-none fixed inset-3 grid place-items-center rounded-3xl border-2 border-dashed border-[#85a7ff]/70 bg-[#002fa7]/25 backdrop-blur-sm">
+          <p className="text-lg font-medium">Solte pra abrir</p>
+        </div>
+      )}
       <footer className="absolute inset-x-0 bottom-6 text-center text-[12px] text-white/40">
         Criado por{" "}
         <a href={HOME} className="text-white/70 underline decoration-white/25 underline-offset-4 hover:text-[#85a7ff]">
@@ -208,6 +235,21 @@ export function App() {
         </a>
       </footer>
     </main>
+  )
+}
+
+const DOOR_BUTTON = "inline-flex items-center rounded-full border border-white/25 px-4 py-1.5 text-[13px] font-medium text-[#f4f5f7] hover:bg-white/10"
+
+/** One of the home's ways in: what it's for, in a line, and how to open it. */
+function Door({ icon, title, text, note, children }: { icon: ReactNode; title: string; text: string; note?: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col rounded-2xl border border-white/10 bg-[#0b1430]/70 p-5 text-left">
+      <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#002fa7]/60 text-[#85a7ff] [&_svg]:h-[18px] [&_svg]:w-[18px]">{icon}</span>
+      <h2 className="mt-4 text-lg font-medium">{title}</h2>
+      <p className="mt-1 flex-1 text-[13px] leading-relaxed text-white/60">{text}</p>
+      {note && <p className="mt-2 text-[12px] text-[#ff9b9e]">{note}</p>}
+      <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">{children}</div>
+    </section>
   )
 }
 
