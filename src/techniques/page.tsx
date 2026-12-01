@@ -21,7 +21,7 @@ import { Follow, type Track } from "../scene/cameras"
 import { useCarModel } from "../scene/car"
 import { BALL_RADIUS } from "../scene/field"
 import { PadMarker, showPad } from "../scene/pads"
-import { PadIcon } from "../ui/icons"
+import { PadIcon, SlidersIcon } from "../ui/icons"
 import { Attempt, ghostOf, type Arrival, type Pose } from "./attempt"
 import {
   available,
@@ -87,12 +87,22 @@ interface Try {
 
 const MARK_NAMES: Record<string, string> = { jump: "1º pulo", flip: "flip", cancel: "cancel", recover: "solta a ré", land: "caiu" }
 
-export function TechniquesPage({ onClose }: { onClose: () => void }) {
+/** `files`, handed from the home, open in "Do jogo". */
+export function TechniquesPage({ files, onClose }: { files?: File[]; onClose: () => void }) {
   const [sim, setSim] = useState<Sim>()
   const [error, setError] = useState<string>()
   const [input, setInput] = useState<Input>()
   const [options, setOptions] = useState(loadOptions)
   const [controls, setControls] = useState(false)
+  const [settings, setSettings] = useState(false)
+  const settingsBox = useRef<HTMLDivElement>(null)
+  // The settings close on a press anywhere else.
+  useEffect(() => {
+    if (!settings) return
+    const onDown = (event: PointerEvent) => settingsBox.current?.contains(event.target as Node) || setSettings(false)
+    window.addEventListener("pointerdown", onDown)
+    return () => window.removeEventListener("pointerdown", onDown)
+  }, [settings])
   const [last, setLast] = useState<Try>()
   const [live, setLive] = useState<Hold[]>()
   const [waiting, setWaiting] = useState(false)
@@ -126,15 +136,44 @@ export function TechniquesPage({ onClose }: { onClose: () => void }) {
   }, [sim, shown, play, holds])
   const sides = recipe ? sideKeys(recipe, holds) : {}
 
-  const change = (next: Partial<Options>) => {
-    const merged = { ...options, ...next }
-    setOptions(merged)
-    try {
-      localStorage.setItem(SAVED, JSON.stringify(merged))
-    } catch {
-      // Kept for this visit only.
+  const change = useCallback(
+    (next: Partial<Options>) =>
+      setOptions((was) => {
+        const merged = { ...was, ...next }
+        try {
+          localStorage.setItem(SAVED, JSON.stringify(merged))
+        } catch {
+          // Kept for this visit only.
+        }
+        return merged
+      }),
+    [],
+  )
+
+  // Files handed from the home, and any dropped here (a jogo-….rlr, or a replay with its keys), open in "Do jogo".
+  const handed = useRef(files?.length ? files : undefined)
+  const { load } = fromGame
+  useEffect(() => {
+    if (!input) return
+    const open = (files: File[]) => {
+      change({ fromGame: true })
+      void load(files)
     }
-  }
+    if (handed.current) open(handed.current)
+    handed.current = undefined
+    const onDrop = (event: DragEvent) => {
+      event.preventDefault()
+      const dropped = [...(event.dataTransfer?.files ?? [])]
+      if (dropped.length) open(dropped)
+    }
+    const onDragOver = (event: DragEvent) => event.preventDefault()
+    window.addEventListener("drop", onDrop)
+    window.addEventListener("dragover", onDragOver)
+    return () => {
+      window.removeEventListener("drop", onDrop)
+      window.removeEventListener("dragover", onDragOver)
+    }
+  }, [input, load, change])
 
   useEffect(() => {
     let cancelled = false
@@ -247,62 +286,73 @@ export function TechniquesPage({ onClose }: { onClose: () => void }) {
         )}
       </Arena>
 
-      <div data-ui className="absolute left-4 top-4 flex flex-col items-start gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <button onClick={onClose} className="rounded-full border border-white/10 bg-[#0b1430]/85 px-3.5 py-1.5 text-[12px] text-white/80 backdrop-blur hover:bg-white/10">
-            ← Início
-          </button>
-          {!options.fromGame && <Choices label="Kickoff">
+      <div data-ui className="absolute left-4 top-4 flex max-w-[calc(100%-360px)] flex-wrap items-center gap-2 text-[12px]">
+        <button onClick={onClose} className="rounded-full border border-white/10 bg-[#0b1430]/85 px-3.5 py-1.5 text-white/80 backdrop-blur hover:bg-white/10">
+          ← Início
+        </button>
+        {!options.fromGame && (
+          <Choices label="Kickoff">
             {KICKOFFS.map((k) => (
               <Option key={k.id} active={k.id === kickoff} onClick={() => change({ kickoff: k.id })}>
                 {k.name}
               </Option>
             ))}
-          </Choices>}
-          {choices.length > 1 && !options.fromGame && (
-            <Choices label="Técnica">
-              {choices.map((t) => (
-                <Option key={t.id} active={t.id === technique.id} onClick={() => change({ technique: t.id, stage: 0 })} hint={t.summary}>
-                  {t.name}
-                </Option>
-              ))}
-            </Choices>
-          )}
-        </div>
-        <div className="flex flex-wrap items-center gap-2 text-[12px]">
-          {technique.sides && input && !options.fromGame && (
-            <Choices label="Flip para">
-              <Option active={!options.right} onClick={() => change({ right: false })}>
-                ← Esquerda <Cap code={input.bindings.keys.forward} /> + <Cap code={input.bindings.keys.rollLeft} />
-              </Option>
-              <Option active={options.right} onClick={() => change({ right: true })}>
-                Direita <Cap code={input.bindings.keys.forward} /> + <Cap code={input.bindings.keys.rollRight} /> →
-              </Option>
-            </Choices>
-          )}
-          <Choices label="Velocidade">
-            {SPEEDS.map((speed) => (
-              <Option key={speed} active={options.speed === speed} onClick={() => change({ speed })}>
-                {speed * 100}%
+          </Choices>
+        )}
+        {choices.length > 1 && !options.fromGame && (
+          <Choices label="Técnica">
+            {choices.map((t) => (
+              <Option key={t.id} active={t.id === technique.id} onClick={() => change({ technique: t.id, stage: 0 })} hint={t.summary}>
+                {t.name}
               </Option>
             ))}
           </Choices>
-          <div className="flex items-center gap-0.5 rounded-xl bg-[#0b1430]/85 p-0.5 backdrop-blur">
-            <Option
-              active={options.metronome}
-              onClick={() => change({ metronome: !options.metronome })}
-              hint="Um bipe na hora certa de cada tecla sua, um tom por tecla (pulo agudo, acelerar/ré médio, air roll mais grave), com dois tiques de aviso antes de cada pulo"
-            >
-              Áudio
+        )}
+        {technique.sides && input && !options.fromGame && (
+          <Choices label="Flip para">
+            <Option active={!options.right} onClick={() => change({ right: false })}>
+              ← Esquerda <Cap code={input.bindings.keys.forward} /> + <Cap code={input.bindings.keys.rollLeft} />
             </Option>
-            <Option active={options.ghost} onClick={() => change({ ghost: !options.ghost })} hint="No treino, o carro da receita, transparente, para comparar">
-              Fantasma
+            <Option active={options.right} onClick={() => change({ right: true })}>
+              Direita <Cap code={input.bindings.keys.forward} /> + <Cap code={input.bindings.keys.rollRight} /> →
             </Option>
-            <button onClick={() => setControls(true)} className="flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-white/75 hover:bg-white/10 hover:text-white">
-              <PadIcon />
-              Controles
-            </button>
-          </div>
+          </Choices>
+        )}
+        <div ref={settingsBox} className="relative">
+          <button
+            onClick={() => setSettings(!settings)}
+            className={`flex h-8 items-center gap-1.5 rounded-xl px-3 backdrop-blur ${settings ? "bg-[#f4f5f7] text-[#002fa7]" : "bg-[#0b1430]/85 text-white/75 hover:text-white"}`}
+          >
+            <SlidersIcon />
+            Ajustes
+          </button>
+          {settings && (
+            <div className="absolute left-0 top-10 z-10 w-[290px] space-y-3 rounded-2xl border border-white/10 bg-[#0b1430]/95 p-3 backdrop-blur">
+              <div>
+                <p className="text-white/85">Velocidade</p>
+                <div className="mt-1.5 flex gap-0.5 rounded-xl bg-white/[0.05] p-0.5">
+                  {SPEEDS.map((speed) => (
+                    <Option key={speed} active={options.speed === speed} onClick={() => change({ speed })}>
+                      {speed * 100}%
+                    </Option>
+                  ))}
+                </div>
+              </div>
+              <Setting label="Áudio" hint="Um bipe na hora de cada tecla sua, um tom por tecla, com dois tiques de aviso antes de cada pulo">
+                <Switch on={options.metronome} onClick={() => change({ metronome: !options.metronome })} />
+              </Setting>
+              <Setting label="Fantasma" hint="No treino, o carro da receita, transparente, ao lado do seu">
+                <Switch on={options.ghost} onClick={() => change({ ghost: !options.ghost })} />
+              </Setting>
+              <button
+                onClick={() => (setSettings(false), setControls(true))}
+                className="flex w-full items-center gap-1.5 rounded-xl bg-white/[0.05] px-3 py-2 text-white/80 hover:bg-white/10 hover:text-white"
+              >
+                <PadIcon />
+                Controles (as teclas do seu jogo)
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -517,6 +567,27 @@ function Top({ children, tone }: { children: ReactNode; tone?: "hit" | "miss" })
         {children}
       </span>
     </div>
+  )
+}
+
+/** A line of the settings: its name (and what it does, small) and its control. */
+function Setting({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <div>
+        <p className="text-white/85">{label}</p>
+        {hint && <p className="mt-0.5 text-[11px] leading-snug text-white/45">{hint}</p>}
+      </div>
+      {children}
+    </div>
+  )
+}
+
+function Switch({ on, onClick }: { on: boolean; onClick: () => void }) {
+  return (
+    <button onClick={onClick} role="switch" aria-checked={on} className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${on ? "bg-[#85a7ff]" : "bg-white/15"}`}>
+      <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all ${on ? "left-[18px]" : "left-0.5"}`} />
+    </button>
   )
 }
 

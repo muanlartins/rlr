@@ -35,6 +35,8 @@ the game's. Read `README.md` for what it does and the credits.
 
 | Path | What |
 |---|---|
+| `src/main.tsx` | The pages by the query (`?play`, `?tecnicas`, none for the home), moved between with `history.pushState`, no reload, so files dropped on the home reach Técnicas |
+| `src/app.tsx` | The home (three doors: Replays, Prancheta, Técnicas; a `.replay` or a `jogo-….rlr` dropped anywhere opens in the right one), the player and the board |
 | `src/replay/model.ts` | The `Replay` shape: per-frame typed arrays, already in scene space |
 | `src/replay/parse.worker.ts` | subtr-actor in a worker → `Replay` |
 | `src/replay/sample.ts` | Finding the frame for a time, and smoothing between frames |

@@ -15,7 +15,8 @@ export interface Library {
 }
 
 /** Opening the lives folder: the one remembered (a click, as the browser asks), or a new one. */
-export function LibraryButtons({ onLibrary }: { onLibrary: (library: Library) => void }) {
+/** `quiet` makes them links beside another button, for the home's Replays. */
+export function LibraryButtons({ onLibrary, quiet }: { onLibrary: (library: Library) => void; quiet?: boolean }) {
   const [kept, setKept] = useState<DirectoryHandle>()
   const [error, setError] = useState<string>()
   const [reading, setReading] = useState(false)
@@ -36,10 +37,12 @@ export function LibraryButtons({ onLibrary }: { onLibrary: (library: Library) =>
     }
   }
 
-  const button = "rounded-full border border-white/25 px-5 py-2 font-medium text-[#f4f5f7] hover:bg-white/10 disabled:opacity-50"
+  const button = quiet
+    ? "text-[13px] text-white/55 underline decoration-white/20 underline-offset-4 hover:text-[#85a7ff] disabled:opacity-50"
+    : "rounded-full border border-white/25 px-5 py-2 font-medium text-[#f4f5f7] hover:bg-white/10 disabled:opacity-50"
   return (
-    <div className="mt-3 flex flex-col items-center gap-2">
-      <div className="flex flex-wrap items-center justify-center gap-3">
+    <div className={quiet ? "contents" : "mt-3 flex flex-col items-center gap-2"}>
+      <div className={quiet ? "contents" : "flex flex-wrap items-center justify-center gap-3"}>
         {kept && (
           <button disabled={reading} onClick={() => void run(async () => ({ name: kept.name, lives: await reopen(kept) }))} className={button}>
             {reading ? "Lendo…" : `Abrir ${kept.name}`}
@@ -47,11 +50,11 @@ export function LibraryButtons({ onLibrary }: { onLibrary: (library: Library) =>
         )}
         {canKeep ? (
           <button disabled={reading} onClick={() => void run(pick)} className={button}>
-            {kept ? "Outra pasta de lives…" : "Abrir uma pasta de lives…"}
+            {kept ? (quiet ? "outra pasta…" : "Outra pasta de lives…") : quiet ? "ou uma pasta de lives…" : "Abrir uma pasta de lives…"}
           </button>
         ) : (
           <label className={`${button} cursor-pointer`}>
-            Abrir uma pasta de lives…
+            {quiet ? "ou uma pasta de lives…" : "Abrir uma pasta de lives…"}
             <input
               type="file"
               className="hidden"
@@ -65,7 +68,7 @@ export function LibraryButtons({ onLibrary }: { onLibrary: (library: Library) =>
           </label>
         )}
       </div>
-      {error && <p className="text-[13px] text-[#ff9b9e]">{error}</p>}
+      {error && <p className={`text-[13px] text-[#ff9b9e] ${quiet ? "w-full" : ""}`}>{error}</p>}
     </div>
   )
 }

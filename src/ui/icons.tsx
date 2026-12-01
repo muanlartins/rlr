@@ -77,3 +77,28 @@ export const PadIcon = ({ className }: { className?: string }) => (
     <circle cx="11.75" cy="8.75" r=".6" fill="currentColor" stroke="none" />
   </Icon>
 )
+
+/** A replay: a play button in a frame. */
+export const ReplayIcon = () => (
+  <Icon>
+    <rect x="1.5" y="3" width="13" height="10" rx="1.5" />
+    <path d="M6.5 6v4l3.5-2z" />
+  </Icon>
+)
+
+/** Técnicas: keys on a keyboard. */
+export const KeysIcon = () => (
+  <Icon>
+    <rect x="1.5" y="4" width="13" height="8" rx="1.5" />
+    <path d="M4 6.75h.01M6.67 6.75h.01M9.33 6.75h.01M12 6.75h.01M5 9.5h6" />
+  </Icon>
+)
+
+/** Settings: sliders. */
+export const SlidersIcon = () => (
+  <Icon>
+    <path d="M2.5 4.5h11M2.5 11.5h11" />
+    <circle cx="6" cy="4.5" r="1.5" fill="#0b1430" />
+    <circle cx="10.5" cy="11.5" r="1.5" fill="#0b1430" />
+  </Icon>
+)
