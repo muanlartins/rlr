@@ -48,6 +48,8 @@ the game's. Read `README.md` for what it does and the credits.
 | `src/physics/*` | RocketSim in the browser: `sim.ts` over the wasm, `arena-mesh.ts` (our walls for it), `input.ts` (controller, keyboard) by `bindings.ts` (`rlr:controls`) |
 | `src/play/*` | Playing on the physics: `session.ts` (a try: run-up, hand-over, judging the play's goal, the tally; no React), `rewind.ts` (a replay's moment as the physics' state), `play.tsx` (the page, its options in `rlr:play-options`; "Parado" (still) is the default start), `controls-sheet.tsx` |
 | `src/techniques/*` | Técnicas: `keys.ts` (a recipe's key holds and what the game makes of them, as `Input.readKeys`), `recipes.ts` (written by `pnpm techniques`), `catalog.ts` (names, stages, kickoffs and sides, a recipe as moments, grading a try), `attempt.ts` (a run on the physics, no React; in a stage, the keys that aren't yours are the recipe's), `roll.tsx` (the keys along the clock), `page.tsx` (`?tecnicas`, options in `rlr:techniques`), `from-game.ts` + `game-panel.tsx` ("Do jogo": your kickoffs from a replay and the recorded keys) |
+| `src/rotation/*` | Girar no ar (`?girar`, options in `rlr:rotation`): `air.ts` (RocketSim's air control alone, held to the wasm by `tools/rotation/check.ts`), `plan.ts` (a plan's keys, when it's there, the search), `destinations.ts`, `recipes.ts` (written by `pnpm rotations`), `page.tsx` |
+| `tools/rotation/*` | `pnpm rotations`: the quickest keys to each destination, without and with air roll (see "Turning in the air") |
 | `tools/techniques/*` | `pnpm techniques`: the search behind the recipes, on the page's own wasm in Node (see "The techniques") |
 | `tools/teclas/*` | The Windows key recorder for "Do jogo" (`rlr-teclas.ps1`, run by `rlr-teclas.bat`) and `check.ts`, the line-up and fit checked on made-up data (`node_modules/.bin/jiti tools/teclas/check.ts`) |
 | `physics/` | `build.sh` builds RocketSim and `rlr_sim.cpp` (its C interface) into `src/physics/rocketsim.{mjs,wasm}` |
@@ -178,6 +180,27 @@ the game's. Read `README.md` for what it does and the credits.
   the flip with boost, which is faster than the 45° keyboard speedflip in RocketSim (with an analog stick,
   10–20° came within 1–2 ticks of it and 45° ~6 ticks behind, measured before the determinism fix). Whether the game agrees is for Luan to check in the speedflip training
   map.
+
+## Turning in the air ("Girar no ar")
+
+- Where a car is and how fast it moves never changes how it turns in the air, so `src/rotation/air.ts` is RocketSim's
+  `Car::_UpdateAirTorque` alone (torque 130/95/400, damping 30/20/50, pitch and yaw damping off while their key is
+  held, roll's always on), Bullet's exact turn by the new spin, then the 5.5 rad/s cap. `tools/rotation/check.ts`
+  plays random keys on it and on the wasm side by side: within 0.05° over 2 s. A car set with `hasFlipped` gets no
+  pitch (the flip's pitch lock), so the check sets it off.
+- A plan is up to three key combinations held one after another (each axis -1, 0 or 1, as a keyboard gives), then
+  every key let go; it has arrived from the tick it's within the tolerance (6°: the nose's angle, and the roof's when
+  it matters) and stays there until still. The search tries every plan of two holds on a 2-tick grid and of three on
+  a 4-tick grid, cutting any branch that can't beat the kept ones (at most 5.5 rad/s bounds how soon a car this far
+  off can arrive), then polishes the best to the tick. Air roll's plans may use every key; plain ones no Q/E.
+- Findings (2026-12-01): air roll is no help for nose up (567 ms), turning right with the wheels down (650 ms) or
+  a U-turn with the wheels down (1000 ms); it saves 142 ms aiming the nose sideways when the roof doesn't matter
+  (508 against 650: roll puts pitch, stronger than yaw, to work) and 58 ms aiming high to the side; and of course
+  it's the way to lay the car on a wall (358 against 1758). Every plan is equally fragile: each switch off by
+  ±17 ms leaves only about half within 6°, so a player corrects with taps; the times are for perfect keys.
+- Your try ticks at 120 a second with the keys of each tick's own moment (`Input.heldKeysAt`), catching up to a
+  second per frame (a slow frame must not drop your keys); it's there once every key is up, it's within the
+  tolerance and settling keeps it there, timed from when it came within.
 
 ## Your kickoffs from the game ("Do jogo")
 
