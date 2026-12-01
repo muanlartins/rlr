@@ -19,12 +19,12 @@ import { Session, type From, type Phase, type Result } from "./session"
 
 export type { From } from "./session"
 
-const BALL_MODEL = `${import.meta.env.BASE_URL}models/ball.glb`
+export const BALL_MODEL = `${import.meta.env.BASE_URL}models/ball.glb`
 /** Never more than this many ticks in one frame, so a stalled tab doesn't race to catch up. */
 const MAX_TICKS = 12
 const WHEEL_RADIUS = 0.17
 /** Luan's camera, from his replays, for free play and players whose replay doesn't carry theirs. */
-const CAMERA: CameraSettings = { fov: 110, height: 100, angle: -3, distance: 270, stiffness: 0.35, swivel: 4.7 }
+export const CAMERA: CameraSettings = { fov: 110, height: 100, angle: -3, distance: 270, stiffness: 0.35, swivel: 4.7 }
 const SPEEDS = [1, 0.75, 0.5, 0.25]
 
 /** How a moment is played, kept in this browser. */
@@ -355,7 +355,7 @@ function World({ sim, session, input, options, paused, onHud }: { sim: Sim; sess
 const forward = new Vector3()
 
 /** A car as the physics has it: its model in its team's paint, wheels turning, the flame while it boosts. */
-function SimCar({ sim, index, body, team, steer, alpha }: { sim: Sim; index: number; body: Body; team: 0 | 1; steer: () => number; alpha: () => number }) {
+export function SimCar({ sim, index, body, team, steer, alpha }: { sim: Sim; index: number; body: Body; team: 0 | 1; steer: () => number; alpha: () => number }) {
   const { model, wheels } = useCarModel(body, team)
   const root = useRef<Group>(null)
   const flame = useRef<Group>(null)
@@ -434,7 +434,7 @@ function Ghost({ replay, car, session }: { replay: Replay; car: number; session:
 }
 
 /** The floor ramps the physics drives on, which the pitch doesn't draw yet. */
-function Ramps() {
+export function Ramps() {
   const geometry = useMemo(() => {
     const mesh = rampMesh()
     const positions = new Float32Array(mesh.vertices.length)

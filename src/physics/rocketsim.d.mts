@@ -7,6 +7,7 @@ export interface RocketSimModule {
   _rs_mesh(vertices: number, vertexCount: number, indices: number, triangleCount: number): void
   _rs_init(): void
   _rs_add_car(team: number): number
+  _rs_renew_car(car: number): void
   _rs_controls(car: number, throttle: number, steer: number, pitch: number, yaw: number, roll: number, jump: number, boost: number, handbrake: number): void
   _rs_step(ticks: number): void
   _rs_kickoff(seed: number): void

@@ -3,11 +3,23 @@
  * bindings (`bindings.ts`: the game's defaults unless changed), read once a
  * tick. One-shot presses (ball cam, try again) are counted, not held.
  */
-import { keyName, loadBindings, padName, type Bindings } from "./bindings"
+import { keyName, loadBindings, padName, type Bindings, type KeyAction } from "./bindings"
 import { IDLE, type Controls } from "./sim"
+
+/** A key or button going down or up, when the browser saw it (`performance.now()`'s clock). */
+interface KeyEvent {
+  code: string
+  down: boolean
+  at: number
+}
+
+/** How long key events are kept, in ms: enough to read the keys back as of any tick in the last frames. */
+const KEEP = 10000
 
 export class Input {
   private keys = new Set<string>()
+  /** The latest key events, oldest first, to tell what was held between frames (`heldKeysAt`). */
+  private log: KeyEvent[] = []
   private padWas = new Set<number>()
   private catching?: { kind: "pad" | "keys"; done: (code: number | string | undefined) => void; frame?: number }
   bindings: Bindings = loadBindings()
@@ -28,6 +40,7 @@ export class Input {
       return
     }
     this.device = "keys"
+    if (!this.keys.has(code)) this.note(code, true, event.timeStamp)
     this.keys.add(code)
     const { keys } = this.bindings
     if (code === keys.ballCam) this.ballCam++
@@ -38,15 +51,26 @@ export class Input {
     if (event.repeat || event.target instanceof HTMLInputElement) return
     this.pressed(event.code, event)
   }
-  private up = (event: KeyboardEvent) => this.keys.delete(event.code)
+  private up = (event: KeyboardEvent) => this.lift(event.code, event.timeStamp)
   /** A click on the page's own buttons and panels (marked `data-ui`) isn't a jump or a boost. */
   private press = (event: MouseEvent) => {
     if (!this.catching && (event.target as Element).closest?.("[data-ui]")) return
     this.pressed(`Mouse${event.button}`, event)
   }
-  private release = (event: MouseEvent) => this.keys.delete(`Mouse${event.button}`)
+  private release = (event: MouseEvent) => this.lift(`Mouse${event.button}`, event.timeStamp)
   private menu = (event: Event) => event.preventDefault()
-  private blur = () => this.keys.clear()
+  private blur = () => {
+    for (const code of [...this.keys]) this.lift(code, performance.now())
+  }
+
+  private lift(code: string, at: number) {
+    if (this.keys.delete(code)) this.note(code, false, at)
+  }
+
+  private note(code: string, down: boolean, at: number) {
+    this.log.push({ code, down, at })
+    while (this.log.length && this.log[0].at < at - KEEP) this.log.shift()
+  }
 
   constructor(private target: HTMLElement) {
     window.addEventListener("keydown", this.down)
@@ -99,6 +123,50 @@ export class Input {
   name(kind: "keys", action: keyof Bindings["keys"]): string
   name(kind: "pad" | "keys", action: string) {
     return kind === "pad" ? padName(this.bindings.pad[action as keyof Bindings["pad"]]) : keyName(this.bindings.keys[action as keyof Bindings["keys"]])
+  }
+
+  /** The keyboard's actions held right now, by the bindings (for timing a technique key by key). */
+  heldKeys(): Set<KeyAction> {
+    return this.actions(this.keys)
+  }
+
+  /**
+   * The keyboard's actions held at `time` (`performance.now()`'s clock), from the events since: a frame comes
+   * every 7–17 ms and a tick every 8, so the keys as of each tick are read back rather than once a frame,
+   * and a press and release between two frames isn't lost.
+   */
+  heldKeysAt(time: number): Set<KeyAction> {
+    const keys = new Set(this.keys)
+    for (let i = this.log.length - 1; i >= 0 && this.log[i].at > time; i--) {
+      const event = this.log[i]
+      if (event.down) keys.delete(event.code)
+      else keys.add(event.code)
+    }
+    return this.actions(keys)
+  }
+
+  /** When the first of these actions went down after `time`, if one did. */
+  firstPressAfter(time: number, actions: readonly string[]): number | undefined {
+    const codes = new Set(actions.map((action) => this.bindings.keys[action as KeyAction]))
+    return this.log.find((event) => event.down && event.at > time && codes.has(event.code))?.at
+  }
+
+  /**
+   * When these actions were first all up at or after `time` (`time` itself if none was down then), if they
+   * have been: a fresh start for timing something, not keys still held from before.
+   */
+  allUpSince(time: number, actions: readonly string[]): number | undefined {
+    const wanted = new Set(actions)
+    const any = (at: number) => [...this.heldKeysAt(at)].some((action) => wanted.has(action))
+    if (!any(time)) return time
+    return this.log.find((event) => event.at > time && !event.down && !any(event.at))?.at
+  }
+
+  private actions(keys: Set<string>): Set<KeyAction> {
+    const held = new Set<KeyAction>()
+    if (this.catching) return held
+    for (const [action, code] of Object.entries(this.bindings.keys)) if (keys.has(code)) held.add(action as KeyAction)
+    return held
   }
 
   read(): Controls {
