@@ -33,7 +33,7 @@ export function Switch({ on, onClick }: { on: boolean; onClick: () => void }) {
 export function Choices({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex items-center gap-0.5 rounded-xl bg-[#0b1430]/85 p-0.5 backdrop-blur" role="group" aria-label={label}>
-      <span className="px-2 text-[12px] text-white/40">{label}</span>
+      {label && <span className="px-2 text-[12px] text-white/40">{label}</span>}
       {children}
     </div>
   )

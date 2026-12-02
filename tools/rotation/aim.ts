@@ -12,6 +12,8 @@ export interface Target {
   up?: number[]
   /** Degrees. */
   tolerance: number
+  /** If given, degrees the car must end within once still, or it hasn't arrived: the nose on the mark's centre, not its edge. */
+  rest?: number
 }
 
 export interface Segment {
@@ -69,7 +71,8 @@ function settle(run: Run, target: Target, beat = Infinity): Outcome {
     if (Math.hypot(run.s.spin[0], run.s.spin[1], run.s.spin[2]) < STILL_SPIN) break
     advance(run, STILL, target)
   }
-  return { arrive: run.since < 0 ? Infinity : run.since, error: off(run.s, target) }
+  const error = off(run.s, target)
+  return { arrive: run.since < 0 || error > (target.rest ?? Infinity) ? Infinity : run.since, error }
 }
 
 const start = (from: Spin, target: Target): Run => ({ s: copy(from), tick: 0, since: off(from, target) <= target.tolerance ? 0 : -1 })
@@ -134,13 +137,11 @@ export function polish(from: Spin, target: Target, found: Found, reach = 4): Fou
   const better = (plan: Segment[]) => {
     const kept = plan.filter((x) => x.ticks > 0)
     const arrive = play(from, kept, target).arrive
-    const wins =
-      arrive < best.arrive ||
-      (arrive === best.arrive && (kept.length < best.plan.length || (kept.length === best.plan.length && keyed(kept) < keyed(best.plan))))
+    const wins = arrive < best.arrive || (arrive === best.arrive && (kept.length < best.plan.length || (kept.length === best.plan.length && keyed(kept) < keyed(best.plan))))
     if (wins) best = { plan: kept, arrive }
     return wins
   }
-  for (let improved = true; improved; ) {
+  for (let improved = true; improved;) {
     improved = false
     const n = best.plan.length
     for (let i = 0; i < n && !improved; i++) {
