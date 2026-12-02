@@ -48,8 +48,8 @@ the game's. Read `README.md` for what it does and the credits.
 | `src/physics/*` | RocketSim in the browser: `sim.ts` over the wasm, `arena-mesh.ts` (our walls for it), `input.ts` (controller, keyboard) by `bindings.ts` (`rlr:controls`) |
 | `src/play/*` | Playing on the physics: `session.ts` (a try: run-up, hand-over, judging the play's goal, the tally; no React), `rewind.ts` (a replay's moment as the physics' state), `play.tsx` (the page, its options in `rlr:play-options`; "Parado" (still) is the default start), `controls-sheet.tsx` |
 | `src/techniques/*` | Técnicas: `keys.ts` (a recipe's key holds and what the game makes of them, as `Input.readKeys`), `recipes.ts` (written by `pnpm techniques`), `catalog.ts` (names, stages, kickoffs and sides, a recipe as moments, grading a try), `attempt.ts` (a run on the physics, no React; in a stage, the keys that aren't yours are the recipe's), `roll.tsx` (the keys along the clock), `page.tsx` (`?tecnicas`, options in `rlr:techniques`), `from-game.ts` + `game-panel.tsx` ("Do jogo": your kickoffs from a replay and the recorded keys) |
-| `src/rotation/*` | Girar no ar (`?girar`, options in `rlr:rotation`): `air.ts` (RocketSim's air control and a flight's boost and gravity, held to the wasm by `tools/rotation/check*.ts`), `flight.ts` (the situations, the touch, the search), `flights.ts` (written by `pnpm flights`), `page.tsx` |
-| `tools/rotation/*` | `pnpm flights`: the quickest keys to each situation's ball, per way of turning (see "Steering a flight"); `check.ts`, `check-flight.ts`, `check-touch.ts` hold the model to the wasm |
+| `src/rotation/*` | Girar no ar (`?girar`, options in `rlr:rotation`): `air.ts` (RocketSim's air control and a flight's boost and gravity, held to the wasm by `tools/rotation/check*.ts`), `flight.ts` (the situations, the touch, the search), `flights.ts` (written by `pnpm flights`), `aims.ts` (written by `pnpm aims`), `why.tsx` ("Por quê"), `page.tsx` |
+| `tools/rotation/*` | `pnpm flights`: the quickest keys to each situation's ball, per way of turning (see "Steering a flight"); `pnpm aims`: the 90° nose swing by direction (`aim-map.ts` on `aim.ts`, the old rotation-only search); `contact.ts`: roll at the touch on the wasm; `check.ts`, `check-flight.ts`, `check-touch.ts` hold the model to the wasm |
 | `tools/techniques/*` | `pnpm techniques`: the search behind the recipes, on the page's own wasm in Node (see "The techniques") |
 | `tools/teclas/*` | The Windows key recorder for "Do jogo" (`rlr-teclas.ps1`, run by `rlr-teclas.bat`) and `check.ts`, the line-up and fit checked on made-up data (`node_modules/.bin/jiti tools/teclas/check.ts`) |
 | `physics/` | `build.sh` builds RocketSim and `rlr_sim.cpp` (its C interface) into `src/physics/rocketsim.{mjs,wasm}` |
@@ -212,12 +212,40 @@ the game's. Read `README.md` for what it does and the credits.
   or drops holds while it helps (holds at least 4 ticks). Plain plans are free plans and free plans directional
   ones, so the build seeds each way with the others' best: more keys is never slower. Two-hold searches alone
   were misleading (a third hold took 280 ms off some), and local refining alone gets stuck. The directional
-  searches take ~30 min each. `check-flights.ts` plays every plan on the wasm: all 15 touch on the plan's tick.
+  searches take ~25 min each (run them detached: a session ending kills its background jobs). `check-flights.ts`
+  plays every plan on the wasm: all touch on the plan's tick.
 - Findings (plain / free / directional): up 958 / 958 / 950 ms, up-right 1100 / 1100 / 1100, right 1292 / 1275 /
   1167, down-right 1083 / 1083 / 1075, down 1075 / 1067 / 1058. Air roll pays only for a correction straight to the
   side, and only directional (125 ms, ~10%): yaw is the weakest axis (95 against pitch's 130), and rolling while
   yawing turns the car so pitch does part of the sideways work; free air roll can't yaw while it rolls and gains
   17 ms. Diagonals already turn fast without it (pitch and yaw at once), and up/down are pitch alone.
+- So the page (2026-12-02) keeps only the side: the ball 6 m to the right, straight, 30° above and 30° below
+  (`SITUATIONS`), the others' numbers above. Found: 30° above 1425 / 1408 / 1392 ms, straight 1292 / 1275 / 1167,
+  30° below 1392 / 1167 / 1100 (292 ms, 21%; free 225). Gravity is why above and below differ so: climbing, the
+  boost must also hold the car up, so the nose has to go nearer the roof, near W+D's corner (36°), where plain is
+  already at its best; going down, gravity does part of it, so the nose goes nearer straight sideways and past it
+  towards the floor (90°–120° in the car's frame), where plain is at its worst.
+- Why (2026-12-02, Luan: "focar nela e no porquê"). Seen from behind, each key pushes the nose its own way: pitch
+  130, yaw 95 (73% of pitch), and the two at once along the box's corner, 161 (124%), 36° off the roof, not 45°.
+  Roll moves no nose, so it leaves the boost and the path alone, and turns the box: directional air roll can put a
+  corner wherever the nose has to go, free can't (its A/D are roll then). Time to turn goes as 1/√push.
+  `pnpm aims` measures it: swing the nose 90° and hold it, by direction in the car's frame (0 roof, 90 right):
+  directional is 500–517 ms every way; plain is 500 only at 36° and 144° (the corners), 567 on pitch alone, 650
+  on yaw alone (√(95/161) predicts 651), and worst between yaw and a corner, 708 at 60° and 120°, where a keyboard
+  would have to alternate keys; free 517–625. The page's "Por quê" draws the box and the curve.
+- Air roll held the whole time (Luan's "airroll constante"; `held-left`/`held-right` in `aim-map.ts`, any pitch
+  and yaw with the roll always on) is the slowest: 667–717 ms in most directions, slower than plain except around
+  60°/120° where plain is at its worst, and 833 at 90° (85° gives 683, so that spike may be the 3-hold search's
+  limit). Why: the 5.5 rad/s cap is on the whole spin, and holding roll keeps ~4.4 of it on the roll, so the nose
+  tops out at ~3.3 rad/s instead of 5.5 (pitch alone reaches 5.5 after 0.5 s). What pays is a roll tap of
+  0.15–0.2 s with pitch and yaw to put a corner in place, then letting go. For small corrections the cap isn't
+  reached (both turn the nose alike for the first ~0.2 s), so held roll costs nothing there; whether it makes them
+  easier to aim on a keyboard is not something the physics says.
+- Roll at the touch (`contact.ts`, the wasm, a car at 1400 uu/s nose first, only its roll varied): where the ball
+  is off the car's line sets where it goes (60 uu right: ~20° right); the roll moves that by 5–10° and changes the
+  power by up to ~15% off-centre (flat face hardest), and changes the reach, since the hitbox is a plank (86 wide,
+  39 tall) whose centre sits 21 uu towards the roof: off by 120 uu sideways it touches at 17 rolls of 24, 150 uu
+  only with the roof towards the ball. Straight on, roll changes nothing (±1°).
 - Turning in place ("Girar parado") stays as the sandbox for the spin axis. Its earlier findings (car only
   turning, 6° tolerance): air roll doesn't help single-axis turns (nose up 567 ms, a U-turn 1000 ms); aiming the
   nose 90° sideways took 650 ms plain, 625 with free air roll and 508 with directional (roll puts pitch, stronger

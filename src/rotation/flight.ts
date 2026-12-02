@@ -281,8 +281,8 @@ export const PASS = (() => {
 export interface Situation {
   id: string
   name: string
-  /** Which way the ball is off the path, as an arrow. */
-  arrow: string
+  /** Which way, in a word or two, beside the arrow →. */
+  short: string
   /** Degrees around the path, seen from behind: 0 is right, 90 up. */
   angle: number
   /** How far off the path, in uu. */
@@ -291,23 +291,21 @@ export interface Situation {
 }
 
 /**
- * The ball off the path one way or another (to the left is the same,
- * mirrored), as far as a car can still reach it in one sweep: 6 m, but going
- * up gravity eats most of the boost, and from 5 m straight up or 6 m up and to
- * the right every way of turning overshoots and comes back around (2 s and more).
+ * The ball 6 m to the side of the path (to the left is the same, mirrored),
+ * straight or 30° above or below: the corrections where air roll pays. Up,
+ * down and the diagonals tied with and without it (2026-12-01), so they're
+ * gone; see AGENTS.md.
  */
 export const SITUATIONS: Situation[] = (
   [
-    ["up", "Pra cima", "↑", 90, 400],
-    ["up-right", "Pra cima e à direita", "↗", 45, 500],
-    ["right", "À direita", "→", 0, 600],
-    ["down-right", "Pra baixo e à direita", "↘", -45, 600],
-    ["down", "Pra baixo", "↓", -90, 600],
+    ["right-up", "À direita, um pouco acima", "30° acima", 30, 600],
+    ["right", "À direita", "reto", 0, 600],
+    ["right-down", "À direita, um pouco abaixo", "30° abaixo", -30, 600],
   ] as const
-).map(([id, name, arrow, angle, off]) => {
+).map(([id, name, short, angle, off]) => {
   const side = Math.cos(angle * RAD)
   const lift = Math.sin(angle * RAD)
-  return { id, name, arrow, angle, off, ball: [0, 1, 2].map((i) => PASS[i] + off * (side * START.right[i] + lift * START.up[i])) }
+  return { id, name, short, angle, off, ball: [0, 1, 2].map((i) => PASS[i] + off * (side * START.right[i] + lift * START.up[i])) }
 })
 
 /** When the car would pass the ball holding only boost (seconds). */
