@@ -48,7 +48,7 @@ the game's. Read `README.md` for what it does and the credits.
 | `src/physics/*` | RocketSim in the browser: `sim.ts` over the wasm, `arena-mesh.ts` (our walls for it), `input.ts` (controller, keyboard) by `bindings.ts` (`rlr:controls`) |
 | `src/play/*` | Playing on the physics: `session.ts` (a try: run-up, hand-over, judging the play's goal, the tally; no React), `rewind.ts` (a replay's moment as the physics' state), `play.tsx` (the page, its options in `rlr:play-options`; "Parado" (still) is the default start), `controls-sheet.tsx` |
 | `src/techniques/*` | Técnicas: `keys.ts` (a recipe's key holds and what the game makes of them, as `Input.readKeys`), `recipes.ts` (written by `pnpm techniques`), `catalog.ts` (names, stages, kickoffs and sides, a recipe as moments, grading a try), `attempt.ts` (a run on the physics, no React; in a stage, the keys that aren't yours are the recipe's), `roll.tsx` (the keys along the clock), `page.tsx` (`?tecnicas`, options in `rlr:techniques`), `from-game.ts` + `game-panel.tsx` ("Do jogo": your kickoffs from a replay and the recorded keys) |
-| `src/rotation/*` | Girar no ar (`?girar`, options in `rlr:rotation`): `air.ts` (RocketSim's air control and a flight's boost and gravity, held to the wasm by `tools/rotation/check*.ts`), `flight.ts` (the situations, the touch, the search), `flights.ts` (written by `pnpm flights`), `aims.ts` (written by `pnpm aims`), `why.tsx` ("Por quê"), `page.tsx` |
+| `src/rotation/*` | Girar no ar (`?girar`, options in `rlr:rotation`): `air.ts` (RocketSim's air control and a flight's boost and gravity, held to the wasm by `tools/rotation/check*.ts`), `flight.ts` (the situations, the touch, the search), `flights.ts` (written by `pnpm flights`), `aims.ts` and `moves.ts` (written by `pnpm aims`), `move.tsx` ("Movimento", the default), `why.tsx` ("Por quê"), `stage.tsx` (the clock, transport, key lanes and car the views share), `page.tsx` |
 | `tools/rotation/*` | `pnpm flights`: the quickest keys to each situation's ball, per way of turning (see "Steering a flight"); `pnpm aims`: the 90° nose swing by direction (`aim-map.ts` on `aim.ts`, the old rotation-only search); `contact.ts`: roll at the touch on the wasm; `check.ts`, `check-flight.ts`, `check-touch.ts` hold the model to the wasm |
 | `tools/techniques/*` | `pnpm techniques`: the search behind the recipes, on the page's own wasm in Node (see "The techniques") |
 | `tools/teclas/*` | The Windows key recorder for "Do jogo" (`rlr-teclas.ps1`, run by `rlr-teclas.bat`) and `check.ts`, the line-up and fit checked on made-up data (`node_modules/.bin/jiti tools/teclas/check.ts`) |
@@ -253,7 +253,18 @@ the game's. Read `README.md` for what it does and the credits.
   was fragile: each switch off by ±17 ms left only about half within 6°.
 - Your try ticks at 120 a second with the keys of each tick's own moment (`Input.heldKeysAt`), catching up to a
   second per frame (a slow frame must not drop your keys), and ends on the touch or after 3 s. The clock then
-  plays your flight with the three ways, to compare paths and keys.
+  plays your flight with the two ways, to compare paths and keys.
+- "Movimento" (2026-12-02, Luan: the demos should be about the movement, not the ball and the distance; forget free
+  air roll, only plain and directional; see the concept, the force vectors drawn on the car). The 90° swing of
+  `pnpm aims` (`moves.ts`, the plans themselves; the left is the mirror, yaw and roll negated), plain and
+  directional side by side, two canvases on one clock, the direction picked on a dial seen from behind. The nose's
+  tip runs on a 2.6 m sphere with its trail; at the tip, square to the nose, the box of pushes (W/S 130, A/D 95,
+  corners 161), this tick's pitch and yaw parts and their sum, the roll as orange arcs, and the way to the mark;
+  the mark is a 6° ring on the hoop of every 90° mark. The panel "visto de trás" draws it flat in the start's frame
+  carried with the nose the shortest way, so only rolling turns the box there and the mark stays put, and splits
+  the push into towards the mark ("pro alvo", or "freia" when it points back) and across it ("desvia"), as % of
+  W/S. Bloom as in the Losfeld visualizer (`UnrealBloomPass` on `toneMapped: false` materials). Free air roll is
+  still in the data (`flights.ts`, `aims.ts`), just not shown.
 
 ## Your kickoffs from the game ("Do jogo")
 

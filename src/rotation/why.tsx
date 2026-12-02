@@ -31,7 +31,8 @@ const rollFor = (psi: number) => {
 
 const COLOURS: Record<Way, string> = { plain: "#85a7ff", free: "#5fe0a0", directional: "#ffa45c" }
 const NAMES: Record<Way, string> = { plain: "Sem air roll", free: "Air roll livre", directional: "Air roll direcional" }
-const WAYS: Way[] = ["plain", "free", "directional"]
+/** Free air roll is in the data, not shown: only without air roll and with directional. */
+const WAYS: Way[] = ["plain", "directional"]
 /** The chart's lines: the three ways, and directional air roll held the whole time (dashed). */
 type Line = Way | "held"
 const LINES: Line[] = [...WAYS, "held"]
@@ -83,7 +84,7 @@ export function Why({ bindings }: { bindings: Bindings }) {
           Visto de trás do carro, cada tecla empurra o nariz pra um lado, e com força diferente: {roof}/{floor} com 100%, {left}/{right} com só 73%. Duas juntas ({roof}+{right},
           por exemplo) empurram na diagonal com 124%, mas essa diagonal fica a {Math.round(CORNER)}° do teto, não a 45°. Sem air roll, ela só serve pra quatro direções. O air roll
           direcional gira o carro em volta do nariz até a diagonal apontar pra onde você precisa; girar em volta do nariz não mexe o nariz, então o boost continua empurrando pro
-          mesmo lado e o seu caminho não muda. O livre não consegue o mesmo: com ele seguro, {left}/{right} viram roll, e não dá pra rolar e usar a diagonal ao mesmo tempo.
+          mesmo lado e o seu caminho não muda.
         </p>
       </div>
 
