@@ -48,8 +48,8 @@ the game's. Read `README.md` for what it does and the credits.
 | `src/physics/*` | RocketSim in the browser: `sim.ts` over the wasm, `arena-mesh.ts` (our walls for it), `input.ts` (controller, keyboard) by `bindings.ts` (`rlr:controls`) |
 | `src/play/*` | Playing on the physics: `session.ts` (a try: run-up, hand-over, judging the play's goal, the tally; no React), `rewind.ts` (a replay's moment as the physics' state), `play.tsx` (the page, its options in `rlr:play-options`; "Parado" (still) is the default start), `controls-sheet.tsx` |
 | `src/techniques/*` | Técnicas: `keys.ts` (a recipe's key holds and what the game makes of them, as `Input.readKeys`), `recipes.ts` (written by `pnpm techniques`), `catalog.ts` (names, stages, kickoffs and sides, a recipe as moments, grading a try), `attempt.ts` (a run on the physics, no React; in a stage, the keys that aren't yours are the recipe's), `roll.tsx` (the keys along the clock), `page.tsx` (`?tecnicas`, options in `rlr:techniques`), `from-game.ts` + `game-panel.tsx` ("Do jogo": your kickoffs from a replay and the recorded keys) |
-| `src/rotation/*` | Girar no ar (`?girar`, options in `rlr:rotation`): `air.ts` (RocketSim's air control and a flight's boost and gravity, held to the wasm by `tools/rotation/check*.ts`), `flight.ts` (the situations, the touch, the search), `flights.ts` (written by `pnpm flights`), `aims.ts` and `moves.ts` (written by `pnpm aims`), `move.tsx` ("Movimento", the default), `why.tsx` ("Por quê"), `stage.tsx` (the clock, transport, key lanes and car the views share), `page.tsx` |
-| `tools/rotation/*` | `pnpm flights`: the quickest keys to each situation's ball, per way of turning (see "Steering a flight"); `pnpm aims`: the 90° nose swing by direction (`aim-map.ts` on `aim.ts`, the old rotation-only search); `contact.ts`: roll at the touch on the wasm; `check.ts`, `check-flight.ts`, `check-touch.ts` hold the model to the wasm |
+| `src/rotation/*` | Girar no ar (`?girar`, options in `rlr:rotation`): `air.ts` (RocketSim's air control and a flight's boost and gravity, held to the wasm by `tools/rotation/check*.ts`), `flight.ts` (the situations, the touch, the search), `flights.ts` (written by `pnpm flights`, research only now), `marks.ts` (written by `pnpm marks`), `rig.tsx` (the box, the vectors and the panel drawn on the car), `move.tsx` ("Movimento", the default), `practice.tsx` ("Girar parado"), `stage.tsx` (the clock, transport, key lanes and car the views share), `page.tsx` |
+| `tools/rotation/*` | `pnpm flights`: the quickest keys to each situation's ball, per way of turning (see "Steering a flight"); `pnpm marks`: the nose onto a mark and stopped on its centre, by how far and which way (`marks.ts` on `aim.ts`, then `refine-marks.ts`); `contact.ts`: roll at the touch on the wasm; `check.ts`, `check-flight.ts`, `check-touch.ts` hold the model to the wasm |
 | `tools/techniques/*` | `pnpm techniques`: the search behind the recipes, on the page's own wasm in Node (see "The techniques") |
 | `tools/teclas/*` | The Windows key recorder for "Do jogo" (`rlr-teclas.ps1`, run by `rlr-teclas.bat`) and `check.ts`, the line-up and fit checked on made-up data (`node_modules/.bin/jiti tools/teclas/check.ts`) |
 | `physics/` | `build.sh` builds RocketSim and `rlr_sim.cpp` (its C interface) into `src/physics/rocketsim.{mjs,wasm}` |
@@ -229,11 +229,11 @@ the game's. Read `README.md` for what it does and the credits.
   130, yaw 95 (73% of pitch), and the two at once along the box's corner, 161 (124%), 36° off the roof, not 45°.
   Roll moves no nose, so it leaves the boost and the path alone, and turns the box: directional air roll can put a
   corner wherever the nose has to go, free can't (its A/D are roll then). Time to turn goes as 1/√push.
-  `pnpm aims` measures it: swing the nose 90° and hold it, by direction in the car's frame (0 roof, 90 right):
+  `pnpm aims` measured it (since replaced by `pnpm marks`, which also asks to stop on the centre): swing the nose 90° and hold it, by direction in the car's frame (0 roof, 90 right):
   directional is 500–517 ms every way; plain is 500 only at 36° and 144° (the corners), 567 on pitch alone, 650
   on yaw alone (√(95/161) predicts 651), and worst between yaw and a corner, 708 at 60° and 120°, where a keyboard
-  would have to alternate keys; free 517–625. The page's "Por quê" draws the box and the curve.
-- Air roll held the whole time (Luan's "airroll constante"; `held-left`/`held-right` in `aim-map.ts`, any pitch
+  would have to alternate keys; free 517–625. "Por quê" drew the box and the curve, until it gave way to "Movimento".
+- Air roll held the whole time (Luan's "airroll constante"; `held-left`/`held-right` in the former `aim-map.ts`, in git history, any pitch
   and yaw with the roll always on) is the slowest: 667–717 ms in most directions, slower than plain except around
   60°/120° where plain is at its worst, and 833 at 90° (85° gives 683, so that spike may be the 3-hold search's
   limit). Why: the 5.5 rad/s cap is on the whole spin, and holding roll keeps ~4.4 of it on the roll, so the nose
@@ -246,25 +246,37 @@ the game's. Read `README.md` for what it does and the credits.
   power by up to ~15% off-centre (flat face hardest), and changes the reach, since the hitbox is a plank (86 wide,
   39 tall) whose centre sits 21 uu towards the roof: off by 120 uu sideways it touches at 17 rolls of 24, 150 uu
   only with the roof towards the ball. Straight on, roll changes nothing (±1°).
-- Turning in place ("Girar parado") stays as the sandbox for the spin axis. Its earlier findings (car only
-  turning, 6° tolerance): air roll doesn't help single-axis turns (nose up 567 ms, a U-turn 1000 ms); aiming the
-  nose 90° sideways took 650 ms plain, 625 with free air roll and 508 with directional (roll puts pitch, stronger
-  than yaw, to work, but only with yaw at once); 45° up-right 558 plain and free, 500 directional. Every plan
-  was fragile: each switch off by ±17 ms left only about half within 6°.
-- Your try ticks at 120 a second with the keys of each tick's own moment (`Input.heldKeysAt`), catching up to a
-  second per frame (a slow frame must not drop your keys), and ends on the touch or after 3 s. The clock then
-  plays your flight with the two ways, to compare paths and keys.
-- "Movimento" (2026-12-02, Luan: the demos should be about the movement, not the ball and the distance; forget free
-  air roll, only plain and directional; see the concept, the force vectors drawn on the car). The 90° swing of
-  `pnpm aims` (`moves.ts`, the plans themselves; the left is the mirror, yaw and roll negated), plain and
-  directional side by side, two canvases on one clock, the direction picked on a dial seen from behind. The nose's
-  tip runs on a 2.6 m sphere with its trail; at the tip, square to the nose, the box of pushes (W/S 130, A/D 95,
-  corners 161), this tick's pitch and yaw parts and their sum, the roll as orange arcs, and the way to the mark;
-  the mark is a 6° ring on the hoop of every 90° mark. The panel "visto de trás" draws it flat in the start's frame
-  carried with the nose the shortest way, so only rolling turns the box there and the mark stays put, and splits
-  the push into towards the mark ("pro alvo", or "freia" when it points back) and across it ("desvia"), as % of
-  W/S. Bloom as in the Losfeld visualizer (`UnrealBloomPass` on `toneMapped: false` materials). Free air roll is
-  still in the data (`flights.ts`, `aims.ts`), just not shown.
+- The page (2026-12-02, Luan: "pode tirar o porquê e os vôos até a bola"; what he needs is to practise) has two
+  views, "Movimento" and "Girar parado", both drawn by `rig.tsx`. The flights and "Por quê" are gone from it; their
+  findings above stand, and `flight.ts`, `flights.ts` and their tools stay for the research.
+- The marks (`pnpm marks`, `tools/rotation/marks.ts` on `aim.ts`, written to `src/rotation/marks.ts`): from level
+  and still, the nose onto a mark `delta` off it (30–180° in 30° steps) and `psi` around it (every 15°, and 36°
+  and 144°, the corners; the left mirrored, yaw and roll negated), directional everywhere and plain too at 90°.
+  Arrived counts from when the nose comes within 6° and stays, and it must come to rest within 1.5° (`rest` in
+  `aim.ts`): with the 6° alone every plan, both ways, stopped 4–6° short, on the edge of the ball, which Luan saw.
+  Each search takes 2–9 min; all 91 about an hour on 12 cores, detached. The 3-hold search alone can't stop on the
+  centre off the axes without air roll (it gave 1117 ms at 45°), so `refine-marks.ts` then walks each plan (and the
+  old 6° plans left in out/) by moving switches, swapping keys, dropping holds and inserting one (up to 6 holds),
+  scored by arrival, or by how far from the centre it rests while it doesn't arrive; a few rounds take a minute.
+  At 90° then: directional 500–525 ms every way; plain 525 at the corners (36°, 144°), 600 pitch alone, 675 yaw
+  alone, 725 at 60°/120°. Centred costs little (sideways plain 650 → 675, directional 508 → 525). Best found, not
+  proven optimal: a few marks are still uneven against their neighbours (30° at 90°: 317 ms).
+- "Movimento" (Luan: the demos should be about the movement, not the ball and the distance; forget free air roll;
+  see the concept, the force vectors on the car): the 90° marks, plain and directional side by side, two canvases on
+  one clock, the direction picked on a dial seen from behind. The nose's tip runs on a 2.6 m sphere with its trail;
+  at the tip, square to the nose, the box of pushes (W/S 130, A/D 95, corners 161), this tick's pitch and yaw parts
+  and their sum, the roll as orange arcs, and the way to the mark; the mark is a 6° ring on the hoop of every mark
+  as far off. The panel "visto de trás" draws it flat in the start's frame carried with the nose the shortest way,
+  so only rolling turns the box there and the mark stays put, and splits the push into towards the mark ("pro
+  alvo", or "freia" when it points back) and across it ("desvia"), as % of W/S. Bloom as in the Losfeld visualizer
+  (`UnrealBloomPass` on `toneMapped: false` materials). Cars wear their team's paint, details too (`CarModel`'s
+  `team`: the orange car's "Paint" material stayed blue when only "Body" was repainted).
+- "Girar parado" (`practice.tsx`): a ball (a mark) placed by the dial and how far off the nose, or at random
+  (Enter); you turn onto it from level and still, live at 100/50/25% speed, the first turning key starting the try.
+  It ticks at 120 a second with the keys of each tick's own moment (`Input.heldKeysAt`), catching up to a second
+  per frame, and ends once the nose is within the ball (6°) spinning under 0.5 rad/s (arrived: from when it came
+  within for good, as the gabarito's), or after 5 s. Beside it, on the same clock, the gabarito (the mark's
+  directional plan), which runs alongside while you turn; then both play back together, with the keys of each.
 
 ## Your kickoffs from the game ("Do jogo")
 

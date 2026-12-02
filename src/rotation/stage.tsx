@@ -1,11 +1,11 @@
 /**
  * What Girar no ar's views share: the clock everything watched runs on, its
- * transport, a lane of keys along time, and the car (with its flame) placed
+ * transport, a lane of keys along time, and the car placed
  * from the game's axes.
  */
-import { useFrame, useThree } from "@react-three/fiber"
+import { useFrame } from "@react-three/fiber"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { AdditiveBlending, type Group, type Mesh, type MeshStandardMaterial, Matrix4, type PerspectiveCamera, Quaternion, Vector3 } from "three"
+import { type Mesh, type MeshStandardMaterial, Matrix4, Quaternion, Vector3 } from "three"
 import type { Bindings } from "../physics/bindings"
 import { useCarModel } from "../scene/car"
 import type { Key } from "../techniques/keys"
@@ -236,9 +236,6 @@ export function Lane({
   )
 }
 
-/** The game's uu (Z up) as the scene's metres (Y up). */
-export const scene = (v: number[], to = new Vector3()) => to.set(v[0] / 100, v[2] / 100, v[1] / 100)
-
 const basis = new Matrix4()
 const fwd = new Vector3()
 const upward = new Vector3()
@@ -250,25 +247,12 @@ export function quaternionOf(s: { forward: number[]; up: number[]; right: number
   return out.setFromRotationMatrix(basis.makeBasis(axis(s.forward, fwd), axis(s.up, upward), axis(s.right, rightward)))
 }
 
-/**
- * Lifts what the camera sees to the part of the screen above the panel: the
- * picture is drawn as if the screen went `below` of its height further down.
- */
-export function useLift(below: number, fov: number) {
-  const camera = useThree((state) => state.camera) as PerspectiveCamera
-  const { width, height } = useThree((state) => state.size)
-  useEffect(() => {
-    camera.fov = fov
-    camera.setViewOffset(width, height, 0, height * below, width, height)
-    camera.updateProjectionMatrix()
-  }, [camera, width, height, below, fov])
-}
-
-/** A car painted `body`. */
-export function CarModel({ body }: { body: string }) {
-  const { model } = useCarModel("octane", 0)
+/** A car in a team's paint (its details too), its body repainted `body` if given. */
+export function CarModel({ team, body }: { team: 0 | 1; body?: string }) {
+  const { model } = useCarModel("octane", team)
   useMemo(
     () =>
+      body &&
       model.traverse((part) => {
         const mesh = part as Mesh
         if (!mesh.isMesh) return
@@ -278,22 +262,6 @@ export function CarModel({ body }: { body: string }) {
     [model, body],
   )
   return <primitive object={model} />
-}
-
-/** The boost's flame out of the back of the car, as the replays' cars have it. */
-export function Flame({ ref }: { ref: React.Ref<Group> }) {
-  return (
-    <group ref={ref} position={[0.1388 - 0.59, 0.22, 0]} rotation-z={Math.PI / 2}>
-      <mesh position-y={0.28}>
-        <coneGeometry args={[0.11, 0.56, 16, 1, true]} />
-        <meshBasicMaterial color="#ff7a1a" transparent opacity={0.55} blending={AdditiveBlending} depthWrite={false} />
-      </mesh>
-      <mesh position-y={0.16}>
-        <coneGeometry args={[0.06, 0.32, 12, 1, true]} />
-        <meshBasicMaterial color="#fff1b8" transparent opacity={0.9} blending={AdditiveBlending} depthWrite={false} />
-      </mesh>
-    </group>
-  )
 }
 
 /** The keys a tick's turn takes on the keyboard, for a way of turning: free air roll is its key with left or right. */
