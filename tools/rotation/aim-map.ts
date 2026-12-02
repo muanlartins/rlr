@@ -11,7 +11,7 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
-import { level } from "../../src/rotation/air"
+import { level, type Turn } from "../../src/rotation/air"
 import { combos, type Way } from "../../src/rotation/flight"
 import { quickest } from "./aim"
 
@@ -44,6 +44,36 @@ ${rows.join("\n")}
 `,
   )
   console.log("wrote src/rotation/aims.ts")
+  // The plans themselves, for watching the movement: without air roll and with directional.
+  const moves = PSIS.map((psi) => {
+    const plan = (way: string) => {
+      const found = JSON.parse(readFileSync(here(`out/aim-90-${psi}-${way}.json`), "utf8")) as { plan: { turn: Turn; ticks: number }[]; arrive: number }
+      const holds = found.plan.map(({ turn, ticks }) => `[${turn.pitch}, ${turn.yaw}, ${turn.roll}, ${ticks}]`).join(", ")
+      return `{ arrive: ${found.arrive}, plan: [${holds}] }`
+    }
+    return `  [${psi}, { plain: ${plan("plain")}, directional: ${plan("directional")} }],`
+  })
+  writeFileSync(
+    here("../../src/rotation/moves.ts"),
+    `/**
+ * Written by \`pnpm aims\` (tools/rotation/aim-map.ts): the quickest keys found,
+ * from level and still, to swing the nose 90° one way and hold it there, by
+ * which way in the car's own frame (degrees: 0 towards the roof, 90 to the
+ * right, 180 towards the floor; to the left is the mirror, yaw and roll the
+ * other way). A plan is holds of [pitch, yaw, roll, ticks], then every key let
+ * go; \`arrive\` is the tick from which the nose stays within 6°.
+ */
+export interface Move {
+  arrive: number
+  plan: [number, number, number, number][]
+}
+
+export const MOVES: [number, { plain: Move; directional: Move }][] = [
+${moves.join("\n")}
+]
+`,
+  )
+  console.log("wrote src/rotation/moves.ts")
   process.exit(0)
 }
 
