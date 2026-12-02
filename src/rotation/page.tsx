@@ -1,10 +1,11 @@
 /**
  * Girar no ar (`?girar`): steering a flight. The car comes flying, boosting,
- * and the ball is 9 m off its path; boost only pushes along the nose, so
+ * and the ball is 6 m to the side of its path; boost only pushes along the nose, so
  * reaching the ball is turning the nose. Watch the quickest keys without air
  * roll, with free air roll and with directional air roll, on the same clock,
  * paused, stepped and scrubbed at will; then fly it yourself and compare. Or
- * turn in place and see the axis the car spins around. Options in
+ * turn in place and see the axis the car spins around, or see why directional
+ * air roll turns the nose sooner ("Por quê", `why.tsx`). Options in
  * `rlr:rotation`.
  */
 import { Line, OrbitControls, useGLTF } from "@react-three/drei"
@@ -21,11 +22,12 @@ import { PadIcon } from "../ui/icons"
 import { STILL, copyFlight, fly, level, step, type Flight, type Spin, type Turn } from "./air"
 import { BALL_RADIUS, PASS, PASSES, SITUATIONS, START, hit, throttleOf, type Situation, type Way } from "./flight"
 import { FLIGHTS, type Flown } from "./flights"
+import { Why } from "./why"
 
 type Mode = "watch" | "try"
 
 interface Options {
-  /** A situation's id, or "free" to turn in place. */
+  /** A situation's id, "free" to turn in place, or "why" for why air roll helps. */
   situation: string
   mode: Mode
   speed: number
@@ -36,12 +38,12 @@ type Orbit = { target: Vector3; update: () => void }
 
 const SAVED = "rlr:rotation"
 const SPEEDS = [1, 0.5, 0.25]
-const DEFAULTS: Options = { situation: "down-right", mode: "watch", speed: 0.5 }
+const DEFAULTS: Options = { situation: "right-down", mode: "watch", speed: 0.5 }
 
 function loadOptions(): Options {
   try {
     const saved = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(SAVED) ?? "{}") }
-    return saved.situation === "free" || SITUATIONS.some((s) => s.id === saved.situation) ? saved : DEFAULTS
+    return saved.situation === "free" || saved.situation === "why" || SITUATIONS.some((s) => s.id === saved.situation) ? saved : DEFAULTS
   } catch {
     return DEFAULTS
   }
@@ -140,11 +142,11 @@ export function RotationPage({ onClose }: { onClose: () => void }) {
   const live = useRef<Live>(freshFlight(0))
 
   const situation = SITUATIONS.find((s) => s.id === options.situation)
+  const why = options.situation === "why"
   const mode: Mode = options.mode
   const invertPitch = input?.bindings.invertPitch ?? false
   const runs = useMemo(
-    () =>
-      situation && (Object.fromEntries(WAYS.map((way) => [way.id, record(FLIGHTS[situation.id][way.id], way.id, situation.ball, invertPitch)])) as Record<Way, Run>),
+    () => situation && (Object.fromEntries(WAYS.map((way) => [way.id, record(FLIGHTS[situation.id][way.id], way.id, situation.ball, invertPitch)])) as Record<Way, Run>),
     [situation, invertPitch],
   )
   const mine = tries.situation === options.situation ? tries : { situation: options.situation, last: undefined, best: undefined }
@@ -221,61 +223,67 @@ export function RotationPage({ onClose }: { onClose: () => void }) {
 
   return (
     <div ref={stage} className="fixed inset-0 select-none bg-[#050a1a] font-['Space_Grotesk',system-ui,sans-serif] text-white">
-      <Canvas dpr={[1, 2]} camera={{ position: [-5.2, 1.2, 0], fov: 42, near: 0.05, far: 400 }} gl={{ antialias: true }}>
-        <color attach="background" args={["#050a1a"]} />
-        <hemisphereLight args={["#c9d6ff", "#0b1430", 1.1]} />
-        <directionalLight position={[-3, 6, 2]} intensity={2.2} />
-        <directionalLight position={[4, 2, -3]} intensity={0.6} color="#85a7ff" />
-        {situation && runs ? (
-          <>
-            <Ticker clock={clock} speed={options.speed} />
-            <Framing situation={situation} />
-            <Floor y={-6} />
-            <BallModel at={situation.ball} />
-            <StraightPath />
-            {WAYS.map((way) => (
-              <Path key={way.id} run={runs[way.id]} colour={way.colour} faint={!shown} />
-            ))}
-            {shown && WAYS.map((way) => <Flown key={way.id} run={runs[way.id]} body={way.body} clock={clock} boosting />)}
-            {yours && <Path run={yours} colour={YOU.colour} />}
-            {yours && <Flown run={yours} body={YOU.body} clock={clock} />}
-            {mode === "try" && input && (
-              <Flying
-                input={input}
-                live={live}
-                ball={situation.ball}
-                speed={options.speed}
-                paused={controls}
-                onStart={() => setRunning(true)}
-                onDone={onDone}
-                onReset={() => setRunning(false)}
-              />
-            )}
-            <OrbitControls makeDefault enabled={mode === "watch"} enablePan={false} minDistance={4} maxDistance={90} />
-          </>
-        ) : (
-          <>
-            <FreeFraming />
-            <Floor y={-1.8} arrow />
-            {input && <Turning input={input} paused={controls} />}
-            <OrbitControls makeDefault enablePan={false} minDistance={2} maxDistance={12} />
-          </>
-        )}
-      </Canvas>
+      {!why && (
+        <Canvas dpr={[1, 2]} camera={{ position: [-5.2, 1.2, 0], fov: 42, near: 0.05, far: 400 }} gl={{ antialias: true }}>
+          <color attach="background" args={["#050a1a"]} />
+          <hemisphereLight args={["#c9d6ff", "#0b1430", 1.1]} />
+          <directionalLight position={[-3, 6, 2]} intensity={2.2} />
+          <directionalLight position={[4, 2, -3]} intensity={0.6} color="#85a7ff" />
+          {situation && runs ? (
+            <>
+              <Ticker clock={clock} speed={options.speed} />
+              <Framing situation={situation} />
+              <Floor y={-6} />
+              <BallModel at={situation.ball} />
+              <StraightPath />
+              {WAYS.map((way) => (
+                <Path key={way.id} run={runs[way.id]} colour={way.colour} faint={!shown} />
+              ))}
+              {shown && WAYS.map((way) => <Flown key={way.id} run={runs[way.id]} body={way.body} clock={clock} boosting />)}
+              {yours && <Path run={yours} colour={YOU.colour} />}
+              {yours && <Flown run={yours} body={YOU.body} clock={clock} />}
+              {mode === "try" && input && (
+                <Flying
+                  input={input}
+                  live={live}
+                  ball={situation.ball}
+                  speed={options.speed}
+                  paused={controls}
+                  onStart={() => setRunning(true)}
+                  onDone={onDone}
+                  onReset={() => setRunning(false)}
+                />
+              )}
+              <OrbitControls makeDefault enabled={mode === "watch"} enablePan={false} minDistance={4} maxDistance={90} />
+            </>
+          ) : (
+            <>
+              <FreeFraming />
+              <Floor y={-1.8} arrow />
+              {input && <Turning input={input} paused={controls} />}
+              <OrbitControls makeDefault enablePan={false} minDistance={2} maxDistance={12} />
+            </>
+          )}
+        </Canvas>
+      )}
+      {why && input && <Why bindings={input.bindings} />}
 
       <div data-ui className="absolute left-4 top-4 flex max-w-[calc(100%-2rem)] flex-wrap items-center gap-2 text-[12px]">
         <button onClick={onClose} className="rounded-full border border-white/10 bg-[#0b1430]/85 px-3.5 py-1.5 text-white/80 backdrop-blur hover:bg-white/10">
           ← Início
         </button>
-        <Choices label="A bola está">
+        <Choices label="A bola, 6 m à direita">
           {SITUATIONS.map((s) => (
             <Option key={s.id} active={s.id === options.situation} onClick={() => change({ situation: s.id })} hint={`${s.name} do seu caminho, a ${s.off / 100} m`}>
-              <span className="text-[14px]">{s.arrow}</span> <span className="text-[11px] opacity-60">{s.off / 100} m</span>
+              <span className="text-[14px]">→</span> {s.short}
             </Option>
           ))}
         </Choices>
         <Choices label="">
-          <Option active={!situation} onClick={() => change({ situation: "free" })} hint="Sem voo nem bola: gire parado e veja em volta de que eixo o carro gira">
+          <Option active={why} onClick={() => change({ situation: "why" })} hint="Por que o air roll direcional vira o nariz mais rápido">
+            Por quê
+          </Option>
+          <Option active={!situation && !why} onClick={() => change({ situation: "free" })} hint="Sem voo nem bola: gire parado e veja em volta de que eixo o carro gira">
             Girar parado
           </Option>
         </Choices>
@@ -299,62 +307,67 @@ export function RotationPage({ onClose }: { onClose: () => void }) {
         </button>
       </div>
 
-      <div data-ui className="absolute inset-x-4 bottom-4 mx-auto max-w-[960px] rounded-2xl border border-white/10 bg-[#0b1430]/90 p-4 text-[12px] backdrop-blur">
-        {situation && runs && input ? (
-          <>
-            <p className="text-[15px] font-medium">{verdict(situation, runs)}</p>
-            <p className="mt-1 text-white/55" title="Nariz 30° pra cima, a 1100 uu/s, boost segurado o tempo todo nos três. Pro outro lado, as mesmas teclas espelhadas.">
-              Você vem voando com boost e a bola está a {situation.off / 100} m {situation.name.toLowerCase()} de onde você passaria em {PASSES.toFixed(1).replace(".", ",")} s
-              (o tracejado). O boost só empurra pra onde o nariz aponta: chegar na bola é virar o nariz.
-            </p>
-            <div className="mt-2.5 space-y-1.5">
-              {WAYS.map((way) => (
-                <Lane key={way.id} name={way.name} colour={way.colour} run={runs[way.id]} span={span} bindings={input.bindings} clock={shown ? clock : undefined} />
-              ))}
-              {mode === "try" && (
-                <Lane
-                  name={YOU.name}
-                  colour={YOU.colour}
-                  run={running ? undefined : mine.last}
-                  live={running ? live : undefined}
-                  span={span}
-                  bindings={input.bindings}
-                  clock={shown ? clock : undefined}
-                  note={
-                    running
-                      ? "voando…"
-                      : mine.last
-                        ? `${mine.last.touch !== undefined ? `tocou em ${seconds(mine.last.touch)}` : mine.last.side ? "bateu de lado" : "passou da bola"}${mine.best !== undefined && mine.best !== mine.last.touch ? ` · melhor ${seconds(mine.best)}` : ""}`
-                        : `segure ${keyName(input.bindings.keys.boost)} e voe até a bola`
-                  }
-                />
-              )}
-            </div>
-            {shown && <Transport clock={clock} playing={playing} setPlaying={setPlaying} speed={options.speed} onSpeed={(speed) => change({ speed })} />}
-            {mode === "try" && (
-              <p className="mt-2 text-right text-[11px] text-white/40">
-                {running ? "" : "a próxima tecla de voo começa outra tentativa · "}
-                {keyName(input.bindings.keys.reset)} recomeça
-              </p>
-            )}
-          </>
-        ) : (
-          input && (
+      {!why && (
+        <div data-ui className="absolute inset-x-4 bottom-4 mx-auto max-w-[960px] rounded-2xl border border-white/10 bg-[#0b1430]/90 p-4 text-[12px] backdrop-blur">
+          {situation && runs && input ? (
             <>
-              <p className="text-[15px] font-medium">Gire à vontade</p>
-              <p className="mt-1 text-white/55">
-                O carro fica parado no ar. A seta branca é o eixo em volta do qual ele está girando, apontada pro lado do nariz. Repare como o air roll (
-                {keyName(input.bindings.keys.rollLeft)}/{keyName(input.bindings.keys.rollRight)}) inclina esse eixo quando junta com {keyName(input.bindings.keys.forward)},{" "}
-                {keyName(input.bindings.keys.left)}, {keyName(input.bindings.keys.back)} ou {keyName(input.bindings.keys.right)}.
+              <p className="text-[15px] font-medium">{verdict(situation, runs)}</p>
+              <p className="mt-1 text-white/55" title="Nariz 30° pra cima, a 1100 uu/s, boost segurado o tempo todo nos três. Pro outro lado, as mesmas teclas espelhadas.">
+                Você vem voando com boost e a bola está a {situation.off / 100} m {situation.name.toLowerCase()} de onde você passaria em {PASSES.toFixed(1).replace(".", ",")} s (o
+                tracejado). O boost só empurra pra onde o nariz aponta: chegar na bola é virar o nariz.{" "}
+                <button onClick={() => change({ situation: "why" })} className="text-[#85a7ff] underline-offset-2 hover:underline">
+                  Por que o air roll ajuda?
+                </button>
               </p>
-              <div className="mt-3">
-                <TurningLane bindings={input.bindings} />
+              <div className="mt-2.5 space-y-1.5">
+                {WAYS.map((way) => (
+                  <Lane key={way.id} name={way.name} colour={way.colour} run={runs[way.id]} span={span} bindings={input.bindings} clock={shown ? clock : undefined} />
+                ))}
+                {mode === "try" && (
+                  <Lane
+                    name={YOU.name}
+                    colour={YOU.colour}
+                    run={running ? undefined : mine.last}
+                    live={running ? live : undefined}
+                    span={span}
+                    bindings={input.bindings}
+                    clock={shown ? clock : undefined}
+                    note={
+                      running
+                        ? "voando…"
+                        : mine.last
+                          ? `${mine.last.touch !== undefined ? `tocou em ${seconds(mine.last.touch)}` : mine.last.side ? "bateu de lado" : "passou da bola"}${mine.best !== undefined && mine.best !== mine.last.touch ? ` · melhor ${seconds(mine.best)}` : ""}`
+                          : `segure ${keyName(input.bindings.keys.boost)} e voe até a bola`
+                    }
+                  />
+                )}
               </div>
-              <p className="mt-2 text-right text-[11px] text-white/40">{keyName(input.bindings.keys.reset)} volta o carro · arraste pra olhar em volta</p>
+              {shown && <Transport clock={clock} playing={playing} setPlaying={setPlaying} speed={options.speed} onSpeed={(speed) => change({ speed })} />}
+              {mode === "try" && (
+                <p className="mt-2 text-right text-[11px] text-white/40">
+                  {running ? "" : "a próxima tecla de voo começa outra tentativa · "}
+                  {keyName(input.bindings.keys.reset)} recomeça
+                </p>
+              )}
             </>
-          )
-        )}
-      </div>
+          ) : (
+            input && (
+              <>
+                <p className="text-[15px] font-medium">Gire à vontade</p>
+                <p className="mt-1 text-white/55">
+                  O carro fica parado no ar. A seta branca é o eixo em volta do qual ele está girando, apontada pro lado do nariz. Repare como o air roll (
+                  {keyName(input.bindings.keys.rollLeft)}/{keyName(input.bindings.keys.rollRight)}) inclina esse eixo quando junta com {keyName(input.bindings.keys.forward)},{" "}
+                  {keyName(input.bindings.keys.left)}, {keyName(input.bindings.keys.back)} ou {keyName(input.bindings.keys.right)}.
+                </p>
+                <div className="mt-3">
+                  <TurningLane bindings={input.bindings} />
+                </div>
+                <p className="mt-2 text-right text-[11px] text-white/40">{keyName(input.bindings.keys.reset)} volta o carro · arraste pra olhar em volta</p>
+              </>
+            )
+          )}
+        </div>
+      )}
 
       {controls && input && <ControlsSheet input={input} onClose={() => setControls(false)} />}
     </div>
@@ -368,10 +381,10 @@ function verdict(situation: Situation, runs: Record<Way, Run>) {
   const free = t("free")
   const directional = t("directional")
   const best = Math.min(free, directional)
-  if (plain - best <= 2) return `${situation.arrow} Aqui o air roll não ajuda: ${seconds(plain)} com ou sem ele.`
-  if (free <= directional + 2) return `${situation.arrow} Aqui o air roll chega ${ms(plain - best)} ms antes, livre ou direcional: ${seconds(best)}, contra ${seconds(plain)} sem.`
+  if (plain - best <= 2) return `Aqui o air roll não ajuda: ${seconds(plain)} com ou sem ele.`
+  if (free <= directional + 2) return `Aqui o air roll chega ${ms(plain - best)} ms antes, livre ou direcional: ${seconds(best)}, contra ${seconds(plain)} sem.`
   const also = plain - free > 2 ? `; o livre, ${ms(plain - free)} ms` : "; o livre não ajuda"
-  return `${situation.arrow} Aqui o air roll direcional chega ${ms(plain - directional)} ms antes: ${seconds(directional)}, contra ${seconds(plain)} sem air roll${also}.`
+  return `Aqui o air roll direcional chega ${ms(plain - directional)} ms antes: ${seconds(directional)}, contra ${seconds(plain)} sem air roll${also}.`
 }
 
 /** Moves the clock while it plays, looping after a pause at the end. */
@@ -490,7 +503,7 @@ function holdsOf(keys: Key[][]): Hold[] {
   const open = new Map<Key, Hold>()
   keys.forEach((down, tick) => {
     const now = new Set(down)
-    for (const [key, hold] of open) if (!now.has(key)) (hold.to = tick), open.delete(key)
+    for (const [key, hold] of open) if (!now.has(key)) ((hold.to = tick), open.delete(key))
     for (const key of now) if (!open.has(key)) open.set(key, holds[holds.push({ key, from: tick, to: tick + 1 }) - 1])
   })
   for (const hold of open.values()) hold.to = keys.length
@@ -572,9 +585,7 @@ function Lane({
               ))}
           </div>
         ))}
-        {touch !== undefined && (
-          <span className="absolute inset-y-0 w-0.5 bg-white" style={{ left: at(touch) }} title={`Tocou: ${seconds(touch)}`} />
-        )}
+        {touch !== undefined && <span className="absolute inset-y-0 w-0.5 bg-white" style={{ left: at(touch) }} title={`Tocou: ${seconds(touch)}`} />}
         {clock && <div ref={head} className="pointer-events-none absolute inset-y-0 w-px bg-white/60" />}
         {[...Array(Math.floor(span / 12) + 1).keys()].map((n) => (
           <span key={n} className={`absolute bottom-0 w-px ${n % 10 ? "h-1 bg-white/15" : "h-2 bg-white/30"}`} style={{ left: at(n * 12) }} />
@@ -614,7 +625,7 @@ function useLift(below: number, fov: number) {
 
 /**
  * Behind the start, a little above, looking down the path the car would take
- * holding only boost: the ball shows off it the way the situation's arrow points.
+ * holding only boost: the ball shows off it the way the situation says.
  */
 function Framing({ situation }: { situation: Situation }) {
   const camera = useThree((state) => state.camera)
