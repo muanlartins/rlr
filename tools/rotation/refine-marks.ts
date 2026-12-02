@@ -5,6 +5,10 @@
  * hold's keys, or drop one, while that arrives sooner (centred, as `marks.ts`
  * asks), then polish the switches. The 3-hold search can't stop on the centre
  * off the axes without air roll (it gave 1117 ms at 45°), a 4th or 5th hold can.
+ * Where a mark lies straight along one push (the roof, the side, a corner of
+ * the box), the plainest plan is a seed too: those keys, then the opposite
+ * ones, every length of each tried. The grid search on its grains missed it
+ * by up to 25 ms.
  *
  *   node_modules/.bin/jiti tools/rotation/refine-marks.ts [delta psi way]   → rewrites out/mark-*.json where better
  */
@@ -88,6 +92,30 @@ function refine(target: Target, start: Found, turns: Turn[]): Found {
   return { plan: best.plan, arrive: best.score < 10_000 ? best.score : Infinity }
 }
 
+/** Hold `turn`, then its opposite, each for every length: the quickest that ends centred, or nothing. */
+function straight(target: Target, psi: number): Found | undefined {
+  let best: Found | undefined
+  for (const pitch of [-1, 0, 1])
+    for (const yaw of [-1, 0, 1]) {
+      if (!pitch && !yaw) continue
+      // The way this push sends the nose, around it as `psi` counts (pitch +1 to the roof, yaw +1 to the right).
+      const along = Math.atan2(95 * yaw, 130 * pitch) / RAD
+      if (Math.abs(((along - psi + 540) % 360) - 180) > 1) continue
+      const turn = { pitch, yaw, roll: 0 }
+      const back = { pitch: -pitch, yaw: -yaw, roll: 0 }
+      for (let push = 1; push <= 120; push++)
+        for (let brake = 0; brake <= 120; brake++) {
+          const plan = [
+            { turn, ticks: push },
+            { turn: back, ticks: brake },
+          ]
+          const { arrive } = play(level(), plan, target)
+          if (arrive < (best?.arrive ?? Infinity)) best = { plan, arrive }
+        }
+    }
+  return best
+}
+
 const files = readdirSync(here("out")).filter((f) => /^mark-\d+-\d+-\w+\.json$/.test(f))
 const only = process.argv.slice(2)
 for (const name of files) {
@@ -102,6 +130,8 @@ for (const name of files) {
   // Plain plans are directional plans too: the directional search starts from plain's best as well.
   const plain = here(`out/mark-${delta}-${psi}-plain.json`)
   if (way === "directional" && existsSync(plain)) seeds.push(JSON.parse(readFileSync(plain, "utf8")) as Found)
+  const plainest = straight(target, Number(psi))
+  if (plainest) seeds.push(plainest)
   const best = seeds.map((seed) => refine(target, seed, turns)).sort((a, b) => a.arrive - b.arrive || a.plan.length - b.plan.length)[0]
   if (best.arrive < found.arrive) {
     writeFileSync(here(`out/${name}`), JSON.stringify(best))

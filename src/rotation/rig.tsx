@@ -124,28 +124,18 @@ const Y = new Vector3(0, 1, 0)
 const toScene = (v: number[], to = new Vector3()) => to.set(v[0], v[2], v[1])
 
 /**
- * Each view's camera: off to the side away from the mark and above, looking
- * between where the nose starts and the mark; further round the side the
- * further back the mark is, so the car never hides it. The picture is drawn a
- * little to the left, clear of the panel at the right.
+ * Each view's camera, as each new mark starts: right behind the car and a
+ * little above, the car in the middle, as the game's camera has it. The marks
+ * a quarter turn off the nose ring the car seen from here; the ones behind it
+ * sit just under it. Dragging turns it round from there.
  */
 export function Framing({ mark }: { mark: Mark }) {
   const camera = useThree((state) => state.camera) as PerspectiveCamera
   const controls = useThree((state) => state.controls) as { target: Vector3; update: () => void } | null
-  const { width, height } = useThree((state) => state.size)
   useEffect(() => {
-    camera.setViewOffset(width, height, Math.min(110, width * 0.12), 0, width, height)
-    camera.updateProjectionMatrix()
-  }, [camera, width, height])
-  useEffect(() => {
-    const to = toScene(markOf(mark))
-    const side = toScene(markOf({ delta: 90, psi: mark.psi }))
-    const at = new Vector3(1, 0, 0).add(to).multiplyScalar(R * 0.42)
-    const away = new Vector3(0, 0.55, 0).addScaledVector(side, -0.75)
-    if (Math.abs(mark.psi) < 30) away.set(0, -0.4, mark.psi < 0 ? 1 : -1)
-    const back = Math.max(0.1, Math.cos((mark.delta * RAD) / 2) * 1.4)
-    const from = new Vector3(-back, 0, 0).addScaledVector(away, 0.5 + (1.4 - back) * 0.6).normalize()
-    camera.position.copy(at).addScaledVector(from, 5.6 + mark.delta / 90)
+    camera.clearViewOffset()
+    const at = new Vector3(0.4, 0, 0)
+    camera.position.copy(at).addScaledVector(new Vector3(-1, 0.42, 0).normalize(), 8)
     camera.lookAt(at)
     if (controls) {
       controls.target.copy(at)
@@ -182,6 +172,8 @@ export function Lights() {
       <hemisphereLight args={["#c9d6ff", "#0b1430", 1.1]} />
       <directionalLight position={[-3, 6, 2]} intensity={2.2} />
       <directionalLight position={[4, 2, -3]} intensity={0.6} color="#85a7ff" />
+      {/* From where the camera starts, behind, or the car's back is a dark shape. */}
+      <directionalLight position={[-6, 3, 1]} intensity={1.4} />
     </>
   )
 }

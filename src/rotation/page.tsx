@@ -1,5 +1,7 @@
 /**
- * Girar no ar (`?girar`): turning the car in the air, by keyboard. "Movimento"
+ * Girar no ar (`?girar`): turning the car in the air, by keyboard. "O segredo"
+ * (`secret.tsx`) swings the nose 90° without air roll up, to the side and on
+ * the diagonal, the keys' pushes adding up; "Movimento"
  * (`move.tsx`) swings the nose 90° without air roll and with directional air
  * roll side by side, with the forces the keys put on it drawn on the car;
  * "Girar parado" (`practice.tsx`) puts a ball around the car to turn onto,
@@ -12,14 +14,17 @@ import { Choices, Option } from "../ui/choices"
 import { PadIcon } from "../ui/icons"
 import { MoveView } from "./move"
 import { PracticeView } from "./practice"
+import { SecretView, type Corner } from "./secret"
 import { DELTAS, PSIS, type Mark } from "./rig"
 import type { Clock } from "./stage"
 
-type View = "move" | "practice"
+type View = "secret" | "move" | "practice"
 
 interface Options {
   view: View
   speed: number
+  /** Which corner of the box "O segredo" compares. */
+  corner: Corner
   /** Where the nose swings to in "Movimento": degrees off the roof, clockwise seen from behind. */
   psi: number
   /** The ball in "Girar parado". */
@@ -29,12 +34,13 @@ interface Options {
 }
 
 const SAVED = "rlr:rotation"
-const DEFAULTS: Options = { view: "move", speed: 0.5, psi: 90, mark: { delta: 90, psi: 60 }, showKey: true }
+const DEFAULTS: Options = { view: "secret", speed: 0.5, corner: { roof: true, right: true }, psi: 90, mark: { delta: 90, psi: 60 }, showKey: true }
 
 function loadOptions(): Options {
   try {
     const saved = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(SAVED) ?? "{}") } as Options
-    const known = (saved.view === "move" || saved.view === "practice") && PSIS.includes(saved.psi)
+    const known = ["secret", "move", "practice"].includes(saved.view) && PSIS.includes(saved.psi) && typeof saved.corner?.roof === "boolean"
+
     const mark = saved.mark && DELTAS.includes(saved.mark.delta) && (saved.mark.delta === 180 || PSIS.includes(saved.mark.psi))
     return known && mark ? saved : DEFAULTS
   } catch {
@@ -71,7 +77,7 @@ export function RotationPage({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     clock.current.tick = 0
     setPlaying(true)
-  }, [options.view, options.psi])
+  }, [options.view, options.psi, options.corner])
 
   useEffect(() => {
     clock.current.playing = playing
@@ -102,6 +108,7 @@ export function RotationPage({ onClose }: { onClose: () => void }) {
 
   return (
     <div ref={stage} className="fixed inset-0 select-none bg-[#050a1a] font-['Space_Grotesk',system-ui,sans-serif] text-white">
+      {input && options.view === "secret" && <SecretView corner={options.corner} onCorner={(corner) => change({ corner })} bindings={input.bindings} {...common} />}
       {input && options.view === "move" && <MoveView psi={options.psi} onPsi={(psi) => change({ psi })} bindings={input.bindings} {...common} />}
       {input && options.view === "practice" && (
         <PracticeView
@@ -120,6 +127,13 @@ export function RotationPage({ onClose }: { onClose: () => void }) {
           ← Início
         </button>
         <Choices label="">
+          <Option
+            active={options.view === "secret"}
+            onClick={() => change({ view: "secret" })}
+            hint="Sem air roll: pra cima, pro lado e na diagonal, lado a lado. As duas teclas juntas somam"
+          >
+            O segredo
+          </Option>
           <Option
             active={options.view === "move"}
             onClick={() => change({ view: "move" })}

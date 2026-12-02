@@ -48,7 +48,7 @@ the game's. Read `README.md` for what it does and the credits.
 | `src/physics/*` | RocketSim in the browser: `sim.ts` over the wasm, `arena-mesh.ts` (our walls for it), `input.ts` (controller, keyboard) by `bindings.ts` (`rlr:controls`) |
 | `src/play/*` | Playing on the physics: `session.ts` (a try: run-up, hand-over, judging the play's goal, the tally; no React), `rewind.ts` (a replay's moment as the physics' state), `play.tsx` (the page, its options in `rlr:play-options`; "Parado" (still) is the default start), `controls-sheet.tsx` |
 | `src/techniques/*` | Técnicas: `keys.ts` (a recipe's key holds and what the game makes of them, as `Input.readKeys`), `recipes.ts` (written by `pnpm techniques`), `catalog.ts` (names, stages, kickoffs and sides, a recipe as moments, grading a try), `attempt.ts` (a run on the physics, no React; in a stage, the keys that aren't yours are the recipe's), `roll.tsx` (the keys along the clock), `page.tsx` (`?tecnicas`, options in `rlr:techniques`), `from-game.ts` + `game-panel.tsx` ("Do jogo": your kickoffs from a replay and the recorded keys) |
-| `src/rotation/*` | Girar no ar (`?girar`, options in `rlr:rotation`): `air.ts` (RocketSim's air control and a flight's boost and gravity, held to the wasm by `tools/rotation/check*.ts`), `flight.ts` (the situations, the touch, the search), `flights.ts` (written by `pnpm flights`, research only now), `marks.ts` (written by `pnpm marks`), `rig.tsx` (the box, the vectors and the panel drawn on the car), `move.tsx` ("Movimento", the default), `practice.tsx` ("Girar parado"), `stage.tsx` (the clock, transport, key lanes and car the views share), `page.tsx` |
+| `src/rotation/*` | Girar no ar (`?girar`, options in `rlr:rotation`): `air.ts` (RocketSim's air control and a flight's boost and gravity, held to the wasm by `tools/rotation/check*.ts`), `flight.ts` (the situations, the touch, the search), `flights.ts` (written by `pnpm flights`, research only now), `marks.ts` (written by `pnpm marks`), `rig.tsx` (the box, the vectors and the panel drawn on the car), `secret.tsx` ("O segredo", the default), `move.tsx` ("Movimento"), `practice.tsx` ("Girar parado"), `stage.tsx` (the clock, transport, key lanes and car the views share), `page.tsx` |
 | `tools/rotation/*` | `pnpm flights`: the quickest keys to each situation's ball, per way of turning (see "Steering a flight"); `pnpm marks`: the nose onto a mark and stopped on its centre, by how far and which way (`marks.ts` on `aim.ts`, then `refine-marks.ts`); `contact.ts`: roll at the touch on the wasm; `check.ts`, `check-flight.ts`, `check-touch.ts` hold the model to the wasm |
 | `tools/techniques/*` | `pnpm techniques`: the search behind the recipes, on the page's own wasm in Node (see "The techniques") |
 | `tools/teclas/*` | The Windows key recorder for "Do jogo" (`rlr-teclas.ps1`, run by `rlr-teclas.bat`) and `check.ts`, the line-up and fit checked on made-up data (`node_modules/.bin/jiti tools/teclas/check.ts`) |
@@ -258,9 +258,10 @@ the game's. Read `README.md` for what it does and the credits.
   centre off the axes without air roll (it gave 1117 ms at 45°), so `refine-marks.ts` then walks each plan (and the
   old 6° plans left in out/) by moving switches, swapping keys, dropping holds and inserting one (up to 6 holds),
   scored by arrival, or by how far from the centre it rests while it doesn't arrive; a few rounds take a minute.
-  At 90° then: directional 500–525 ms every way; plain 525 at the corners (36°, 144°), 600 pitch alone, 675 yaw
-  alone, 725 at 60°/120°. Centred costs little (sideways plain 650 → 675, directional 508 → 525). Best found, not
-  proven optimal: a few marks are still uneven against their neighbours (30° at 90°: 317 ms).
+  At 90° then: directional 500–525 ms every way; plain 500 at the corners (36°, 144°), 567 pitch alone, 650 yaw
+  alone, 725 at 60°/120°. On the axes and corners the plainest plan (those keys, then the opposite ones) beat the
+  grid's by up to 33 ms, so `refine-marks.ts` seeds it there (`straight`), for directional too. Centring cost the grid's plans up to
+  25 ms. Best found, not proven optimal: a few marks are still uneven against their neighbours (30° at 90°: 317 ms).
 - "Movimento" (Luan: the demos should be about the movement, not the ball and the distance; forget free air roll;
   see the concept, the force vectors on the car): the 90° marks, plain and directional side by side, two canvases on
   one clock, the direction picked on a dial seen from behind. The nose's tip runs on a 2.6 m sphere with its trail;
@@ -271,6 +272,15 @@ the game's. Read `README.md` for what it does and the credits.
   alvo", or "freia" when it points back) and across it ("desvia"), as % of W/S. Bloom as in the Losfeld visualizer
   (`UnrealBloomPass` on `toneMapped: false` materials). Cars wear their team's paint, details too (`CarModel`'s
   `team`: the orange car's "Paint" material stayed blue when only "Body" was repainted).
+- "O segredo" (`secret.tsx`, Luan: prove the vectors, without air roll, up against the side against the diagonal):
+  three canvases on one clock, 90° and stopped with S alone, D alone and S+D (any corner, by the player's keys):
+  567 / 650 / 500 ms, and a ball at 60° off the corner, 725, the bridge to "Movimento". The cameras of every view
+  start right behind the car, a little above, the car in the middle (Luan found the side view off).
+- Tornado spin (Luan, 2026-12-02: directional roll one way with the side key the other, Q+D; reverse, Q+A): across
+  the 76 directional plans the two are held about as long (1187 against 1084 ticks of 6160), in taps, often both in
+  one plan (90° at 60°: E+S+D 20 ticks, then Q+S+D 21), and no plan holds either throughout. Which way the roll
+  goes against the side key isn't what pays; turning the box until a corner faces the ball is, then letting roll go
+  for the brake. Held, it's the held air roll above: the cap goes to the roll.
 - "Girar parado" (`practice.tsx`): a ball (a mark) placed by the dial and how far off the nose, or at random
   (Enter); you turn onto it from level and still, live at 100/50/25% speed, the first turning key starting the try.
   It ticks at 120 a second with the keys of each tick's own moment (`Input.heldKeysAt`), catching up to a second

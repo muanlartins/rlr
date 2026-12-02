@@ -395,10 +395,10 @@ export const MARKS: Mark[] = [
       ],
     },
     plain: {
-      arrive: 72,
+      arrive: 68,
       plan: [
-        [1, 0, 0, 42],
-        [-1, 0, 0, 40],
+        [1, 0, 0, 43],
+        [-1, 0, 0, 44],
       ],
     },
   },
@@ -448,19 +448,17 @@ export const MARKS: Mark[] = [
     delta: 90,
     psi: 36,
     directional: {
-      arrive: 63,
+      arrive: 60,
       plan: [
-        [1, 1, 0, 38],
-        [-1, 0, -1, 1],
-        [-1, -1, 0, 37],
+        [1, 1, 0, 39],
+        [-1, -1, 0, 40],
       ],
     },
     plain: {
-      arrive: 63,
+      arrive: 60,
       plan: [
-        [1, 1, 0, 38],
-        [-1, 0, 0, 1],
-        [-1, -1, 0, 37],
+        [1, 1, 0, 39],
+        [-1, -1, 0, 40],
       ],
     },
   },
@@ -538,10 +536,10 @@ export const MARKS: Mark[] = [
       ],
     },
     plain: {
-      arrive: 81,
+      arrive: 78,
       plan: [
-        [0, 1, 0, 50],
-        [0, -1, 0, 50],
+        [0, 1, 0, 51],
+        [0, -1, 0, 53],
       ],
     },
   },
@@ -611,19 +609,17 @@ export const MARKS: Mark[] = [
     delta: 90,
     psi: 144,
     directional: {
-      arrive: 63,
+      arrive: 60,
       plan: [
-        [-1, 1, 0, 38],
-        [0, 0, 1, 1],
-        [1, -1, 0, 37],
+        [-1, 1, 0, 39],
+        [1, -1, 0, 40],
       ],
     },
     plain: {
-      arrive: 63,
+      arrive: 60,
       plan: [
-        [-1, 1, 0, 38],
-        [1, 0, 0, 1],
-        [1, -1, 0, 37],
+        [-1, 1, 0, 39],
+        [1, -1, 0, 40],
       ],
     },
   },
@@ -682,10 +678,10 @@ export const MARKS: Mark[] = [
       ],
     },
     plain: {
-      arrive: 72,
+      arrive: 68,
       plan: [
-        [-1, 0, 0, 42],
-        [1, 0, 0, 40],
+        [-1, 0, 0, 43],
+        [1, 0, 0, 44],
       ],
     },
   },
@@ -926,10 +922,10 @@ export const MARKS: Mark[] = [
     delta: 150,
     psi: 36,
     directional: {
-      arrive: 83,
+      arrive: 82,
       plan: [
-        [1, 1, 0, 58],
-        [-1, -1, 0, 44],
+        [1, 1, 0, 59],
+        [-1, -1, 0, 45],
       ],
     },
   },
@@ -1027,10 +1023,10 @@ export const MARKS: Mark[] = [
     delta: 150,
     psi: 144,
     directional: {
-      arrive: 83,
+      arrive: 82,
       plan: [
-        [-1, 1, 0, 58],
-        [1, -1, 0, 44],
+        [-1, 1, 0, 59],
+        [1, -1, 0, 45],
       ],
     },
   },
