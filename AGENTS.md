@@ -308,7 +308,10 @@ the game's. Read `README.md` for what it does and the credits.
   60–110° or 110–170° from the one before about a random axis; turn yours (the whole car, roll included) to fit
   each as it arrives. Graded by the angle of the one turn between the two (`degreesApart`): fitted within 15°,
   close within 30°, the nearest shadow coloured live. Your car keeps its spin between shadows, so stopping
-  counts. Ten a round; the first turning key starts it, as in "Girar parado". No gabarito: the quickest keys to a
+  counts. Held fitted for 1 s (120 ticks in a row), the one coming rushes in over 0.2 s and the rest move up with
+  it (Luan: no waiting once it's right): the shadows run on their own clock (`Round.clock`), the car's ticks
+  unchanged, and a bar under the number fills meanwhile. Ten a round; the first turning key starts it, as in
+  "Girar parado". No gabarito: the quickest keys to a
   whole orientation haven't been searched. Depth (Luan: the black background gave none): `Backdrop` in `rig.tsx`
   (a sky darkening up from a Klein-blue horizon, drei's `Grid` on a floor 3 m below), each car's soft shadow on the
   floor under it (`floorSpot`, tinted as the car), and gates along the way where a shadow is one, two and three

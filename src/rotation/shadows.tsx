@@ -29,6 +29,9 @@ export const FIT = 15
 /** How far apart the shadows come, in metres, and how many are seen at once. */
 const GAP = 4
 const AHEAD = 3
+/** Fitted (green) this many ticks in a row, the shadow coming rushes in, in this many, and the rest move up with it. */
+const HOLD = 120
+const RUSH = 24
 /** How long a shadow stays on your car after arriving, in ticks. */
 const LINGER = 30
 /** They come from ahead, where the camera looks. */
@@ -93,6 +96,11 @@ interface Round {
   /** Ticks between shadows; the first arrives after one interval. */
   every: number
   tick: number
+  /** Where the shadows are, in ticks: with the car's, but faster while one rushes in. */
+  clock: number
+  /** Ticks in a row fitted to the one coming, and how fast the shadows' clock runs while it rushes in (0: not rushing). */
+  green: number
+  rush: number
   /** Degrees off each shadow that has arrived. */
   results: number[]
   next?: number
@@ -105,6 +113,9 @@ const fresh = (size: TurnSize, every: number, from: number): Round => ({
   shadows: shadowsFor(size),
   every,
   tick: 0,
+  clock: 0,
+  green: 0,
+  rush: 0,
   results: [],
   from,
 })
@@ -138,6 +149,7 @@ export function ShadowsView({
   const [best, setBest] = useState<Record<string, number>>({})
   const setting = `${pace}:${size}`
   const off = useRef<HTMLSpanElement>(null)
+  const held = useRef<HTMLDivElement>(null)
 
   // Other settings start over.
   useEffect(() => {
@@ -172,7 +184,7 @@ export function ShadowsView({
           <Backdrop />
           <Lane />
           <Framing towards={FROM} />
-          <Playing input={input} round={round} size={size} every={every} speed={speed} paused={paused} off={off} onTick={onTick} />
+          <Playing input={input} round={round} size={size} every={every} speed={speed} paused={paused} off={off} held={held} onTick={onTick} />
           <OrbitControls makeDefault enablePan={false} minDistance={1} maxDistance={20} />
           <Bloom />
         </Canvas>
@@ -182,6 +194,9 @@ export function ShadowsView({
             <span ref={off}>–</span>
             <span className="ml-2 text-[12px] font-normal text-white/50">da próxima sombra</span>
           </p>
+          <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-white/10" title="Verde por 1 s: a próxima vem logo">
+            <div ref={held} className="h-full w-0 rounded-full" style={{ background: INK.fit }} />
+          </div>
         </div>
       </div>
 
@@ -236,7 +251,8 @@ export function ShadowsView({
             Encaixe o carro em cada sombra quando ela chegar.{" "}
             <span className="font-normal text-white/55">
               Nariz, teto e lados: o carro inteiro, então o air roll entra. O seu carro continua girando de uma sombra pra outra, então parar também conta. A sombra mais perto muda
-              de cor: <span style={{ color: INK.fit }}>verde</span> até {FIT}°, <span style={{ color: INK.close }}>amarela</span> até {2 * FIT}°.
+              de cor: <span style={{ color: INK.fit }}>verde</span> até {FIT}°, <span style={{ color: INK.close }}>amarela</span> até {2 * FIT}°. Ficou verde por 1 s, ela vem logo
+              e as outras andam junto.
             </span>
           </p>
           <div className="mt-2.5 flex gap-1.5">
@@ -269,6 +285,7 @@ function Playing({
   speed,
   paused,
   off,
+  held,
   onTick,
 }: {
   input: Input
@@ -278,6 +295,7 @@ function Playing({
   speed: number
   paused: boolean
   off: React.RefObject<HTMLSpanElement | null>
+  held: React.RefObject<HTMLDivElement | null>
   onTick: (r: Round, arrived: boolean) => void
 }) {
   const car = useRef<Group>(null)
@@ -314,7 +332,16 @@ function Playing({
       r.next += interval
       r.tick++
       const due = r.results.length
-      if (r.tick >= (due + 1) * r.every) {
+      const arrive = (due + 1) * r.every
+      // Held green for a second, the one coming doesn't make you wait: it rushes in, and the rest move up.
+      if (!r.rush) {
+        r.green = degreesApart(r.s, r.shadows[due]) <= FIT ? r.green + 1 : 0
+        if (r.green >= HOLD) r.rush = Math.max(1, (arrive - r.clock) / RUSH)
+      }
+      r.clock = Math.min(arrive, r.clock + (r.rush || 1))
+      if (r.clock >= arrive) {
+        r.green = 0
+        r.rush = 0
         r.results.push(degreesApart(r.s, r.shadows[due]))
         if (r.results.length === ROUND) {
           r.phase = "done"
@@ -333,7 +360,7 @@ function Playing({
       if (!ghost) return
       const i = due - 1 + slot
       const arrive = (i + 1) * r.every
-      const left = arrive - r.tick
+      const left = arrive - r.clock
       const shown = i >= 0 && i < ROUND && left <= AHEAD * r.every && left >= -LINGER
       ghost.visible = shown
       spots[slot + 1].mesh.visible = shown
@@ -351,6 +378,7 @@ function Playing({
       off.current.textContent = d === undefined ? "–" : degrees(d)
       off.current.style.color = d === undefined ? INK.coming : inkOf(d)
     }
+    if (held.current) held.current.style.width = `${r.rush ? 100 : (100 * r.green) / HOLD}%`
   })
 
   return (
