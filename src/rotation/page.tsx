@@ -5,7 +5,8 @@
  * (`move.tsx`) swings the nose 90° without air roll and with directional air
  * roll side by side, with the forces the keys put on it drawn on the car;
  * "Girar parado" (`practice.tsx`) puts a ball around the car to turn onto,
- * with the gabarito beside you. Options in `rlr:rotation`.
+ * with the gabarito beside you; "Sombras" (`shadows.tsx`) sends see-through
+ * cars at yours to fit, roll and all. Options in `rlr:rotation`.
  */
 import { useEffect, useRef, useState } from "react"
 import { Input } from "../physics/input"
@@ -15,10 +16,11 @@ import { PadIcon } from "../ui/icons"
 import { MoveView } from "./move"
 import { PracticeView } from "./practice"
 import { SecretView, type Corner } from "./secret"
+import { PACES, ShadowsView, TURNS, type TurnSize } from "./shadows"
 import { DELTAS, PSIS, type Mark } from "./rig"
 import type { Clock } from "./stage"
 
-type View = "secret" | "move" | "practice"
+type View = "secret" | "move" | "practice" | "shadows"
 
 interface Options {
   view: View
@@ -31,15 +33,23 @@ interface Options {
   mark: Mark
   /** Whether "Girar parado" shows the gabarito beside you. */
   showKey: boolean
+  /** "Sombras": seconds between shadows, and how far each is turned from the one before. */
+  pace: number
+  turn: TurnSize
 }
 
 const SAVED = "rlr:rotation"
-const DEFAULTS: Options = { view: "secret", speed: 0.5, corner: { roof: true, right: true }, psi: 90, mark: { delta: 90, psi: 60 }, showKey: true }
+const DEFAULTS: Options = { view: "secret", speed: 0.5, corner: { roof: true, right: true }, psi: 90, mark: { delta: 90, psi: 60 }, showKey: true, pace: 2, turn: "medium" }
 
 function loadOptions(): Options {
   try {
     const saved = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(SAVED) ?? "{}") } as Options
-    const known = ["secret", "move", "practice"].includes(saved.view) && PSIS.includes(saved.psi) && typeof saved.corner?.roof === "boolean"
+    const known =
+      ["secret", "move", "practice", "shadows"].includes(saved.view) &&
+      PSIS.includes(saved.psi) &&
+      typeof saved.corner?.roof === "boolean" &&
+      PACES.includes(saved.pace) &&
+      saved.turn in TURNS
 
     const mark = saved.mark && DELTAS.includes(saved.mark.delta) && (saved.mark.delta === 180 || PSIS.includes(saved.mark.psi))
     return known && mark ? saved : DEFAULTS
@@ -122,6 +132,19 @@ export function RotationPage({ onClose }: { onClose: () => void }) {
         />
       )}
 
+      {input && options.view === "shadows" && (
+        <ShadowsView
+          pace={options.pace}
+          onPace={(pace) => change({ pace })}
+          size={options.turn}
+          onSize={(turn) => change({ turn })}
+          input={input}
+          paused={controls}
+          speed={options.speed}
+          onSpeed={(speed) => change({ speed })}
+        />
+      )}
+
       <div data-ui className="absolute left-4 top-3 flex max-w-[calc(100%-2rem)] flex-wrap items-center gap-2 text-[12px]">
         <button onClick={onClose} className="h-9 rounded-full border border-white/10 bg-[#0b1430]/85 px-3.5 text-white/80 backdrop-blur hover:bg-white/10">
           ← Início
@@ -143,6 +166,13 @@ export function RotationPage({ onClose }: { onClose: () => void }) {
           </Option>
           <Option active={options.view === "practice"} onClick={() => change({ view: "practice" })} hint="Uma bola em volta do carro: vire até ela e pare, com o gabarito do lado">
             Girar parado
+          </Option>
+          <Option
+            active={options.view === "shadows"}
+            onClick={() => change({ view: "shadows" })}
+            hint="Sombras do carro vêm vindo: gire pra encaixar em cada uma quando ela chegar"
+          >
+            Sombras
           </Option>
         </Choices>
         <button
