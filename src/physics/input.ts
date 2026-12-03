@@ -6,6 +6,9 @@
 import { keyName, loadBindings, padName, type Bindings, type KeyAction } from "./bindings"
 import { IDLE, type Controls } from "./sim"
 
+/** The mouse's side buttons (`Mouse3`, back, and `Mouse4`, forward), which some bind air roll to. */
+const SIDE_BUTTONS = [3, 4]
+
 /** A key or button going down or up, when the browser saw it (`performance.now()`'s clock). */
 interface KeyEvent {
   code: string
@@ -54,10 +57,15 @@ export class Input {
   private up = (event: KeyboardEvent) => this.lift(event.code, event.timeStamp)
   /** A click on the page's own buttons and panels (marked `data-ui`) isn't a jump or a boost. */
   private press = (event: MouseEvent) => {
+    if (SIDE_BUTTONS.includes(event.button)) event.preventDefault()
     if (!this.catching && (event.target as Element).closest?.("[data-ui]")) return
     this.pressed(`Mouse${event.button}`, event)
   }
-  private release = (event: MouseEvent) => this.lift(`Mouse${event.button}`, event.timeStamp)
+  private release = (event: MouseEvent) => {
+    // The side buttons go back and forward in the browser's history on their release, leaving the page.
+    if (SIDE_BUTTONS.includes(event.button)) event.preventDefault()
+    this.lift(`Mouse${event.button}`, event.timeStamp)
+  }
   private menu = (event: Event) => event.preventDefault()
   private blur = () => {
     for (const code of [...this.keys]) this.lift(code, performance.now())
