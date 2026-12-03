@@ -2,7 +2,7 @@
  * What each button and key does, the game's defaults unless changed, kept in
  * this browser (`rlr:controls`). A controller's buttons are the standard
  * gamepad mapping's indices; the keyboard's are `KeyboardEvent.code`s, and
- * the mouse's `Mouse0` (left) and `Mouse2` (right).
+ * the mouse's `Mouse0` (left) and `Mouse2` (right), and its side buttons `Mouse3` and `Mouse4`.
  */
 
 /** What both a controller and the keyboard have. */
@@ -78,6 +78,9 @@ export function keyName(code: string) {
   if (code === "Mouse0") return "Clique esquerdo"
   if (code === "Mouse2") return "Clique direito"
   if (code === "Mouse1") return "Clique do meio"
+  // The side buttons, as players call them (the fourth and fifth).
+  if (code === "Mouse3") return "Mouse 4"
+  if (code === "Mouse4") return "Mouse 5"
   if (code.startsWith("Key")) return code.slice(3)
   if (code.startsWith("Digit")) return code.slice(5)
   if (code.startsWith("Arrow")) return `Seta ${SIDES[code.slice(5)] ?? code.slice(5)}`

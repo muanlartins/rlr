@@ -49,7 +49,7 @@ the game's. Read `README.md` for what it does and the credits.
 | `src/play/*` | Playing on the physics: `session.ts` (a try: run-up, hand-over, judging the play's goal, the tally; no React), `rewind.ts` (a replay's moment as the physics' state), `play.tsx` (the page, its options in `rlr:play-options`; "Parado" (still) is the default start), `controls-sheet.tsx` |
 | `src/techniques/*` | Técnicas: `keys.ts` (a recipe's key holds and what the game makes of them, as `Input.readKeys`), `recipes.ts` (written by `pnpm techniques`), `catalog.ts` (names, stages, kickoffs and sides, a recipe as moments, grading a try), `attempt.ts` (a run on the physics, no React; in a stage, the keys that aren't yours are the recipe's), `roll.tsx` (the keys along the clock), `page.tsx` (`?tecnicas`, options in `rlr:techniques`), `from-game.ts` + `game-panel.tsx` ("Do jogo": your kickoffs from a replay and the recorded keys) |
 | `src/rotation/*` | Girar no ar (`?girar`, options in `rlr:rotation`): `air.ts` (RocketSim's air control and a flight's boost and gravity, held to the wasm by `tools/rotation/check*.ts`), `flight.ts` (the situations, the touch, the search), `flights.ts` (written by `pnpm flights`, research only now), `marks.ts` (written by `pnpm marks`), `rig.tsx` (the box, the vectors and the panel drawn on the car), `secret.tsx` ("O segredo", the default), `move.tsx` ("Movimento"), `practice.tsx` ("Girar parado"), `shadows.tsx` ("Sombras"), `stage.tsx` (the clock, transport, key lanes and car the views share), `page.tsx` |
-| `tools/rotation/*` | `pnpm flights`: the quickest keys to each situation's ball, per way of turning (see "Steering a flight"); `pnpm marks`: the nose onto a mark and stopped on its centre, by how far and which way (`marks.ts` on `aim.ts`, then `refine-marks.ts`); `contact.ts`: roll at the touch on the wasm; `check.ts`, `check-flight.ts`, `check-touch.ts` hold the model to the wasm |
+| `tools/rotation/*` | `pnpm flights`: the quickest keys to each situation's ball, per way of turning (see "Steering a flight"); `pnpm marks`: the nose onto a mark and stopped on its centre, by how far and which way (`marks.ts` on `aim.ts`, then `refine-marks.ts`); `contact.ts`: roll at the touch on the wasm; `check.ts`, `check-flight.ts`, `check-touch.ts` hold the model to the wasm; `check-game.ts` holds it to the game, from a jogo-….rlr |
 | `tools/techniques/*` | `pnpm techniques`: the search behind the recipes, on the page's own wasm in Node (see "The techniques") |
 | `tools/teclas/*` | The Windows key recorder for "Do jogo" (`rlr-teclas.ps1`, run by `rlr-teclas.bat`) and `check.ts`, the line-up and fit checked on made-up data (`node_modules/.bin/jiti tools/teclas/check.ts`) |
 | `physics/` | `build.sh` builds RocketSim and `rlr_sim.cpp` (its C interface) into `src/physics/rocketsim.{mjs,wasm}` |
@@ -275,6 +275,16 @@ the game's. Read `README.md` for what it does and the credits.
 - "O segredo" (`secret.tsx`, Luan: prove the vectors, without air roll, up against the side against the diagonal):
   three canvases on one clock, 90° and stopped with S alone, D alone and S+D (any corner, by the player's keys):
   567 / 650 / 500 ms, and a ball at 60° off the corner, 725, the bridge to "Movimento".
+- Held to the game (2026-12-03, `check-game.ts`): Luan jumped in a private match and turned with S, W, D, A, S+D,
+  W+A, roll (his directional air roll is on the mouse's side buttons, Mouse3 right and Mouse4 left), roll+S, S then
+  W, with the key recorder on. Each flight played on `air.ts` from the replay's state with his keys stays within
+  1–3° (RMS over ~1.5 s) of the replay's rotation for single keys, 3–6° for both at once; with the stick split as a
+  round gate would (1/√2 each) the diagonals are 25–34° off. Read straight off the replay's spin: with S+D the pitch
+  gains as fast as with S alone (1.14 rad/s per update either way, 130's 12.5 rad/s² over the replay's ~11 ticks
+  between spin updates) while the yaw gains 0.73 of it (95/130), and the spin stops at 5.50 rad/s. So on a keyboard
+  the keys add, as RocketSim has it, and the corner's 124% is the game's. The few degrees left are the replay's
+  coarse spin and the clocks' line-up. Flips, double jumps, free air roll and walls aren't modelled; two flights
+  outside the test (one against the side wall, one a hop barely off the floor) don't fit.
 - Cameras (Luan, 2026-12-03: the feel of the game): every view starts where the game's ball cam would be with his
   settings (`CAMERA` in `play.tsx`), on the line from the ball through the car (`ballCam` in `rig.tsx`, the same
   sums as `Follow`), with the game's height of view (110° across a 16:9 screen, whatever the canvas's shape).
