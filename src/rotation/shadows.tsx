@@ -3,7 +3,9 @@
  * each turned some way; turn yours to fit each one as it reaches you (nose,
  * roof and sides: the whole car, roll too). Your car keeps whatever spin it
  * has between them, so stopping is part of it. A round is ten; each is graded
- * by how far your car is from its shadow when it arrives, in degrees.
+ * by how far your car is from its shadow when it arrives, in degrees. A sky,
+ * a floor far below with each car's shadow on it, and gates along their way
+ * give the depth a black background didn't.
  */
 import { OrbitControls } from "@react-three/drei"
 import { Canvas, useFrame } from "@react-three/fiber"
@@ -15,7 +17,7 @@ import { useCarModel } from "../scene/car"
 import { controlsFor, type Key } from "../techniques/keys"
 import { Choices, Option } from "../ui/choices"
 import { level, step, type Spin } from "./air"
-import { Bloom, Framing, Lights, RAD } from "./rig"
+import { Backdrop, Bloom, FLOOR, Framing, Lights, RAD, floorSpot } from "./rig"
 import { CarModel, quaternionOf } from "./stage"
 
 /** The keys that turn the car; the first press of one starts a round. */
@@ -32,14 +34,20 @@ const LINGER = 30
 /** They come from ahead, where the camera looks. */
 const FROM = new Vector3(1, 0, 0)
 
-/** Seconds between shadows. */
-export const PACES = [2, 1.5, 1]
+/** Seconds between shadows: the three ready ones, and how far the fine setting goes either way, by half seconds. */
+export const PACES = [
+  { name: "Fácil", seconds: 5 },
+  { name: "Médio", seconds: 3 },
+  { name: "Difícil", seconds: 1 },
+]
+export const PACE_RANGE = [0.5, 10] as const
+export const validPace = (pace: unknown) => typeof pace === "number" && pace >= PACE_RANGE[0] && pace <= PACE_RANGE[1] && Number.isInteger(pace * 2)
 /** How far each shadow is turned from the one before, in degrees. */
 export const TURNS = { small: [30, 60], medium: [60, 110], large: [110, 170] } as const
 export type TurnSize = keyof typeof TURNS
 const TURN_NAMES: Record<TurnSize, string> = { small: "Pequeno", medium: "Médio", large: "Grande" }
 
-const YOU = { body: "#c9ced8" }
+const YOU = { body: "#c9ced8", spot: "#85a7ff" }
 const INK = { fit: "#5be38a", close: "#ffd23d", miss: "#ff6b6b", coming: "#9fb0d8" }
 
 type Frame = Pick<Spin, "forward" | "right" | "up">
@@ -161,6 +169,8 @@ export function ShadowsView({
       <div className="relative min-h-0 flex-1 bg-[#050a1a]">
         <Canvas dpr={[1, 2]} camera={{ fov: 44, near: 0.05, far: 100 }} gl={{ antialias: true }}>
           <Lights />
+          <Backdrop />
+          <Lane />
           <Framing towards={FROM} />
           <Playing input={input} round={round} size={size} every={every} speed={speed} paused={paused} off={off} onTick={onTick} />
           <OrbitControls makeDefault enablePan={false} minDistance={1} maxDistance={20} />
@@ -180,11 +190,28 @@ export function ShadowsView({
           <div className="flex flex-wrap items-center gap-2">
             <Choices label="Uma a cada">
               {PACES.map((p) => (
-                <Option key={p} active={pace === p} onClick={() => onPace(p)}>
-                  {String(p).replace(".", ",")} s
+                <Option key={p.seconds} active={pace === p.seconds} onClick={() => onPace(p.seconds)} hint={`Uma sombra a cada ${p.seconds} s`}>
+                  {p.name} <span className="opacity-60">{p.seconds} s</span>
                 </Option>
               ))}
             </Choices>
+            <div className="flex h-9 items-center gap-1 rounded-xl bg-white/5 px-1.5" title="Ajuste fino, de meio em meio segundo">
+              <button
+                onClick={() => onPace(Math.max(PACE_RANGE[0], pace - 0.5))}
+                disabled={pace <= PACE_RANGE[0]}
+                className="h-7 w-7 rounded-lg text-[15px] text-white/75 hover:bg-white/10 disabled:opacity-30"
+              >
+                −
+              </button>
+              <span className="w-11 text-center tabular-nums text-white/85">{String(pace).replace(".", ",")} s</span>
+              <button
+                onClick={() => onPace(Math.min(PACE_RANGE[1], pace + 0.5))}
+                disabled={pace >= PACE_RANGE[1]}
+                className="h-7 w-7 rounded-lg text-[15px] text-white/75 hover:bg-white/10 disabled:opacity-30"
+              >
+                +
+              </button>
+            </div>
             <Choices label="Giro entre elas">
               {(Object.keys(TURNS) as TurnSize[]).map((s) => (
                 <Option key={s} active={size === s} onClick={() => onSize(s)} hint={`${TURNS[s][0]}° a ${TURNS[s][1]}° de uma pra outra`}>
@@ -255,6 +282,8 @@ function Playing({
 }) {
   const car = useRef<Group>(null)
   const ghosts = useRef<(Group | null)[]>([])
+  // Where each is over the floor, its shadow there: the depth the eye reads.
+  const spots = useMemo(() => [...Array(AHEAD + 3).keys()].map(() => floorSpot()), [])
 
   useFrame(() => {
     const now = performance.now()
@@ -297,6 +326,7 @@ function Playing({
     }
 
     if (car.current) quaternionOf(r.s, car.current.quaternion)
+    spots[0].tint(YOU.spot, 1)
     // The shadows: the one due and those behind it coming, and the last one lingering on your car.
     const due = r.results.length
     ghosts.current.forEach((ghost, slot) => {
@@ -306,11 +336,14 @@ function Playing({
       const left = arrive - r.tick
       const shown = i >= 0 && i < ROUND && left <= AHEAD * r.every && left >= -LINGER
       ghost.visible = shown
+      spots[slot + 1].mesh.visible = shown
       if (!shown) return
       ghost.position.copy(FROM).multiplyScalar((GAP * Math.max(0, left)) / r.every)
       quaternionOf(r.shadows[i], ghost.quaternion)
       const colour = i < due ? inkOf(r.results[i]) : i === due ? inkOf(degreesApart(r.s, r.shadows[i])) : INK.coming
       ;(ghost.children[0]?.userData.tint as ((c: string, near: boolean) => void) | undefined)?.(colour, i <= due)
+      spots[slot + 1].mesh.position.x = ghost.position.x
+      spots[slot + 1].tint(colour, i <= due ? 0.6 : 0.25)
     })
     if (off.current) {
       const next = r.shadows[Math.min(due, ROUND - 1)]
@@ -325,9 +358,31 @@ function Playing({
       <group ref={car}>
         <CarModel team={0} body={YOU.body} />
       </group>
+      {spots.map((spot, n) => (
+        <primitive key={n} object={spot.mesh} />
+      ))}
       {[...Array(AHEAD + 2).keys()].map((slot) => (
         <Ghost key={slot} ref={(g) => void (ghosts.current[slot] = g)} />
       ))}
+    </>
+  )
+}
+
+/** The way they come: a gate where each will be one, two and three intervals before arriving. */
+function Lane() {
+  return (
+    <>
+      {[1, 2, 3].map((k) => (
+        <mesh key={k} position={[GAP * k, 0, 0]} rotation={[0, Math.PI / 2, 0]}>
+          <torusGeometry args={[1.25, 0.012, 8, 72]} />
+          <meshBasicMaterial color="#3b5bbf" transparent opacity={0.45} toneMapped={false} />
+        </mesh>
+      ))}
+      {/* The rail under them, on the floor. */}
+      <mesh position={[GAP * 1.5, FLOOR + 0.005, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[GAP * 3 + 2.5, 2.5]} />
+        <meshBasicMaterial color="#1a2c66" transparent opacity={0.35} depthWrite={false} />
+      </mesh>
     </>
   )
 }

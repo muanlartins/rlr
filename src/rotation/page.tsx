@@ -16,7 +16,7 @@ import { PadIcon } from "../ui/icons"
 import { MoveView } from "./move"
 import { PracticeView } from "./practice"
 import { SecretView, type Corner } from "./secret"
-import { PACES, ShadowsView, TURNS, type TurnSize } from "./shadows"
+import { ShadowsView, TURNS, validPace, type TurnSize } from "./shadows"
 import { DELTAS, PSIS, type Mark } from "./rig"
 import type { Clock } from "./stage"
 
@@ -39,7 +39,7 @@ interface Options {
 }
 
 const SAVED = "rlr:rotation"
-const DEFAULTS: Options = { view: "secret", speed: 0.5, corner: { roof: true, right: true }, psi: 90, mark: { delta: 90, psi: 60 }, showKey: true, pace: 2, turn: "medium" }
+const DEFAULTS: Options = { view: "secret", speed: 0.5, corner: { roof: true, right: true }, psi: 90, mark: { delta: 90, psi: 60 }, showKey: true, pace: 5, turn: "medium" }
 
 function loadOptions(): Options {
   try {
@@ -48,7 +48,7 @@ function loadOptions(): Options {
       ["secret", "move", "practice", "shadows"].includes(saved.view) &&
       PSIS.includes(saved.psi) &&
       typeof saved.corner?.roof === "boolean" &&
-      PACES.includes(saved.pace) &&
+      validPace(saved.pace) &&
       saved.turn in TURNS
 
     const mark = saved.mark && DELTAS.includes(saved.mark.delta) && (saved.mark.delta === 180 || PSIS.includes(saved.mark.psi))
