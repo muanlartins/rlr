@@ -9,7 +9,7 @@ import { OrbitControls } from "@react-three/drei"
 import { Canvas } from "@react-three/fiber"
 import { useMemo } from "react"
 import { keyName, type Bindings } from "../physics/bindings"
-import { Bloom, Framing, INK, Lights, NoseRig, Status, pitchKey, plansFor, swing, type Mark, type Swing } from "./rig"
+import { Bloom, Framing, INK, ballAt, Lights, NoseRig, Status, pitchKey, plansFor, swing, type Mark, type Swing } from "./rig"
 import { type Clock, Lane, Ticker, Transport, seconds } from "./stage"
 
 /** Which corner of the box: towards the roof or the floor, the right or the left. */
@@ -85,9 +85,9 @@ export function SecretView({
             <Canvas dpr={[1, 2]} camera={{ fov: 44, near: 0.05, far: 100 }} gl={{ antialias: true }}>
               <Lights />
               {i === 0 && <Ticker clock={clock} speed={speed} />}
-              <Framing mark={way.mark} />
+              <Framing towards={ballAt(way.mark)} />
               <NoseRig read={reads[i]} team={0} trail={way.colour} mark={way.mark} />
-              <OrbitControls makeDefault enablePan={false} minDistance={3} maxDistance={20} />
+              <OrbitControls makeDefault enablePan={false} minDistance={1} maxDistance={20} />
               <Bloom />
             </Canvas>
             <Status name={way.name} colour={way.colour} read={reads[i]} mark={way.mark} />

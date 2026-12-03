@@ -8,10 +8,11 @@
  * mark stays put, and the push splits into what goes towards the mark and
  * what goes off to the side.
  */
-import { Line } from "@react-three/drei"
+import { Line, useGLTF } from "@react-three/drei"
 import { useFrame, useThree } from "@react-three/fiber"
 import { useEffect, useMemo, useRef, useState } from "react"
 import {
+  Box3,
   BufferGeometry,
   ConeGeometry,
   CylinderGeometry,
@@ -35,6 +36,10 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js"
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js"
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js"
 import { keyName, type Bindings } from "../physics/bindings"
+import { BALL_MODEL, CAMERA } from "../play/play"
+import { UU } from "../replay/model"
+import { BALL_CAM_PITCH } from "../scene/cameras"
+import { BALL_RADIUS } from "../scene/field"
 import type { Key } from "../techniques/keys"
 import { STILL, copy, level, step, type Spin, type Turn } from "./air"
 import type { Way } from "./flight"
@@ -123,26 +128,69 @@ const K = 0.55 / PITCH
 const Y = new Vector3(0, 1, 0)
 const toScene = (v: number[], to = new Vector3()) => to.set(v[0], v[2], v[1])
 
+/** The game's field of view is horizontal, on a 16:9 screen; a canvas of any shape shows the same height of it. */
+const GAME_FOV = (2 * Math.atan(Math.tan((CAMERA.fov / 2) * RAD) / (16 / 9))) / RAD
+
 /**
- * Each view's camera, as each new mark starts: right behind the car and a
- * little above, the car in the middle, as the game's camera has it. The marks
- * a quarter turn off the nose ring the car seen from here; the ones behind it
- * sit just under it. Dragging turns it round from there.
+ * Where the game's ball cam puts the camera (Luan's settings, `CAMERA`) with
+ * the car at the origin and the ball along `towards` (scene axes), as
+ * `Follow` in `scene/cameras.tsx` does: behind the car on the line from the
+ * ball, rising and falling with it, tilted by the preset's angle. A ball
+ * straight above or below keeps the car's heading (+x).
  */
-export function Framing({ mark }: { mark: Mark }) {
+export function ballCam(towards: Vector3) {
+  const flat = new Vector3(towards.x, 0, towards.z)
+  const rise = Math.atan2(towards.y, flat.length())
+  if (flat.lengthSq() < 1e-6) flat.set(1, 0, 0)
+  flat.normalize()
+  const pitch = Math.max(BALL_CAM_PITCH[0], Math.min(BALL_CAM_PITCH[1], rise))
+  const look = flat.multiplyScalar(Math.cos(pitch)).addScaledVector(Y, Math.sin(pitch))
+  const lift = Y.clone().addScaledVector(look, -look.dot(Y)).normalize()
+  const position = look
+    .clone()
+    .multiplyScalar(-CAMERA.distance * UU)
+    .addScaledVector(lift, CAMERA.height * UU)
+  const tilt = CAMERA.angle * RAD
+  const aim = look.clone().multiplyScalar(Math.cos(tilt)).addScaledVector(lift, Math.sin(tilt))
+  return { position, target: position.clone().addScaledVector(aim, CAMERA.distance * UU) }
+}
+
+/**
+ * Each view's camera, as each new ball starts: where the game's ball cam
+ * would be, with Luan's settings, so what's seen is what the game shows.
+ * Dragging turns it round from there.
+ */
+export function Framing({ towards }: { towards: Vector3 }) {
   const camera = useThree((state) => state.camera) as PerspectiveCamera
   const controls = useThree((state) => state.controls) as { target: Vector3; update: () => void } | null
+  const { x, y, z } = towards
   useEffect(() => {
     camera.clearViewOffset()
-    const at = new Vector3(0.4, 0, 0)
-    camera.position.copy(at).addScaledVector(new Vector3(-1, 0.42, 0).normalize(), 8)
-    camera.lookAt(at)
+    camera.fov = GAME_FOV
+    camera.updateProjectionMatrix()
+    const { position, target } = ballCam(new Vector3(x, y, z))
+    camera.position.copy(position)
+    camera.lookAt(target)
     if (controls) {
-      controls.target.copy(at)
+      controls.target.copy(target)
       controls.update()
     }
-  }, [mark, camera, controls])
+  }, [x, y, z, camera, controls])
   return null
+}
+
+/** Where the ball is for a mark, in scene axes: as far as makes its edge 6° off its centre, seen from the car, so "within the ball" is the nose inside the real ball. */
+export const ballAt = (mark: Mark) => toScene(markOf(mark)).multiplyScalar(BALL_RADIUS / Math.tan(TOLERANCE * RAD))
+
+/** The game's ball. */
+export function GameBall({ at }: { at: Vector3 }) {
+  const { scene } = useGLTF(BALL_MODEL)
+  const model = useMemo(() => {
+    const copy = scene.clone(true)
+    copy.scale.setScalar(BALL_RADIUS / (new Box3().setFromObject(scene).getSize(new Vector3()).x / 2))
+    return copy
+  }, [scene])
+  return <primitive object={model} position={at} />
 }
 
 /** Bloom on what's drawn bright (the arrows, the mark), as the Losfeld visualizer has it. */
@@ -172,7 +220,7 @@ export function Lights() {
       <hemisphereLight args={["#c9d6ff", "#0b1430", 1.1]} />
       <directionalLight position={[-3, 6, 2]} intensity={2.2} />
       <directionalLight position={[4, 2, -3]} intensity={0.6} color="#85a7ff" />
-      {/* From where the camera starts, behind, or the car's back is a dark shape. */}
+      {/* From behind, where the camera often is, or the car's back is a dark shape. */}
       <directionalLight position={[-6, 3, 1]} intensity={1.4} />
     </>
   )
@@ -258,6 +306,7 @@ export function NoseRig({ read, team, body, trail, mark }: { read: () => Track; 
 
   const target = useMemo(() => markOf(mark), [mark])
   const markAt = useMemo(() => toScene(target).multiplyScalar(R), [target])
+  const ball = useMemo(() => ballAt(mark), [mark])
   const facing = useMemo(() => new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), markAt.clone().normalize()), [markAt])
   /** The shortest way for the nose, from where it starts to the mark: an arc of a great circle. */
   const arc = useMemo(() => {
@@ -271,19 +320,6 @@ export function NoseRig({ read, team, body, trail, mark }: { read: () => Track; 
       return start.clone().multiplyScalar(Math.cos(a)).addScaledVector(across, Math.sin(a)).multiplyScalar(R)
     })
   }, [target, mark])
-  /** Every mark as far off as this one: a circle around where the nose starts. */
-  const hoop = useMemo(
-    () =>
-      mark.delta === 180
-        ? null
-        : [...Array(97).keys()].map((i) => {
-            const a = (i / 96) * 2 * Math.PI
-            const d = mark.delta * RAD
-            return new Vector3(Math.cos(d), Math.sin(d) * Math.cos(a), Math.sin(d) * Math.sin(a)).multiplyScalar(R)
-          }),
-    [mark.delta],
-  )
-
   const v = useMemo(
     () => ({ f: new Vector3(), u: new Vector3(), r: new Vector3(), m: new Vector3(), tip: new Vector3(), a: new Vector3(), b: new Vector3(), c: new Vector3(), d: new Vector3() }),
     [],
@@ -404,9 +440,9 @@ export function NoseRig({ read, team, body, trail, mark }: { read: () => Track; 
         <CarModel team={team} body={body} />
       </group>
       <primitive object={parts.group} />
+      <GameBall at={ball} />
       <Line ref={path} points={[0, 0, 0, 0, 0, 0.01]} color={trail} lineWidth={3} transparent opacity={0.9} />
       <Line points={arc} color="#ffffff" lineWidth={1} dashed dashSize={0.08} gapSize={0.08} transparent opacity={0.35} />
-      {hoop && <Line points={hoop} color="#5b78d6" lineWidth={1} transparent opacity={0.35} />}
       <group position={markAt} quaternion={facing}>
         <mesh>
           <torusGeometry args={[R * Math.tan(TOLERANCE * RAD), 0.012, 8, 48]} />

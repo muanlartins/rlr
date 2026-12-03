@@ -7,7 +7,7 @@ import { OrbitControls } from "@react-three/drei"
 import { Canvas } from "@react-three/fiber"
 import { useMemo } from "react"
 import { keyName, type Bindings } from "../physics/bindings"
-import { Bloom, Dial, Framing, INK, Lights, NoseRig, Rear, Status, pitchKey, plansFor, swing, type Mark, type Swing } from "./rig"
+import { Bloom, Dial, Framing, ballAt, INK, Lights, NoseRig, Rear, Status, pitchKey, plansFor, swing, type Mark, type Swing } from "./rig"
 import { type Clock, Lane, Ticker, Transport, seconds } from "./stage"
 
 /** The two ways watched, each with its colour (line, keys) and its car's team paint. */
@@ -84,9 +84,9 @@ export function MoveView({
             <Canvas dpr={[1, 2]} camera={{ fov: 44, near: 0.05, far: 100 }} gl={{ antialias: true }}>
               <Lights />
               {i === 0 && <Ticker clock={clock} speed={speed} />}
-              <Framing mark={mark} />
+              <Framing towards={ballAt(mark)} />
               <NoseRig read={reads[way.id]} team={way.team} trail={way.colour} mark={mark} />
-              <OrbitControls makeDefault enablePan={false} minDistance={3} maxDistance={20} />
+              <OrbitControls makeDefault enablePan={false} minDistance={1} maxDistance={20} />
               <Bloom />
             </Canvas>
             <Status name={way.name} colour={way.colour} read={reads[way.id]} mark={mark} />

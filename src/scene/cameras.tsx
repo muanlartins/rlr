@@ -26,7 +26,7 @@ const up = new Vector3(0, 1, 0)
 const at = new Vector3()
 const lift = new Vector3()
 /** How far ball cam's orbit tilts down (ball below the car) and up (ball above it), in radians. */
-const PITCH = [-0.35, 1.0] as const
+export const BALL_CAM_PITCH = [-0.35, 1.0] as const
 
 /**
  * Where the followed car and the ball are, written into `car`, `rotation`
@@ -96,7 +96,7 @@ export function Follow({ track }: { track: Track }) {
     const { ballCam } = followed
 
     // The camera orbits the car, as the game's does: car cam along the car's heading, level; ball cam along the
-    // line from the car to the ball, rising and falling with it (within PITCH), so the car always stays between
+    // line from the car to the ball, rising and falling with it (within BALL_CAM_PITCH), so the car always stays between
     // the camera and the ball, a little below the middle of the picture. The orbit turns at the swivel speed.
     if (ballCam) ahead.subVectors(ball, car)
     else ahead.set(1, 0, 0).applyQuaternion(rotation)
@@ -104,7 +104,7 @@ export function Follow({ track }: { track: Track }) {
     ahead.y = 0
     if (ahead.lengthSq() < 1e-6) ahead.set(0, 0, 1)
     ahead.normalize()
-    const pitch = MathUtils.clamp(rise, PITCH[0], PITCH[1])
+    const pitch = MathUtils.clamp(rise, BALL_CAM_PITCH[0], BALL_CAM_PITCH[1])
     look.copy(ahead).multiplyScalar(Math.cos(pitch)).addScaledVector(up, Math.sin(pitch))
 
     // A jump (a seek, a try starting again) puts the camera straight behind the car instead of flying there.

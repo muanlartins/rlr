@@ -14,7 +14,7 @@ import { controlsFor, type Key } from "../techniques/keys"
 import { Choices, Option, Switch } from "../ui/choices"
 import { copy, level, step, type Spin, type Turn } from "./air"
 import { TOLERANCE } from "./marks"
-import { Bloom, DELTAS, Dial, Framing, Lights, NoseRig, PSIS, Rear, Status, degreesOff, markOf, plansFor, swing, type Mark, type Track } from "./rig"
+import { Bloom, DELTAS, Dial, Framing, ballAt, Lights, NoseRig, PSIS, Rear, Status, degreesOff, markOf, plansFor, swing, type Mark, type Track } from "./rig"
 import { type Clock, Lane, Ticker, Transport, seconds } from "./stage"
 
 const YOU = { name: "Você", colour: "#9fb0d8", body: "#c9ced8" }
@@ -166,10 +166,10 @@ export function PracticeView({
           <Canvas dpr={[1, 2]} camera={{ fov: 44, near: 0.05, far: 100 }} gl={{ antialias: true }}>
             <Lights />
             <Ticker clock={clock} speed={speed} />
-            <Framing mark={mark} />
+            <Framing towards={ballAt(mark)} />
             <Practicing input={input} live={live} mark={mark} speed={speed} paused={paused} clock={clock} onStart={onStart} onDone={onDone} />
             <NoseRig read={yours} team={0} body={YOU.body} trail={YOU.colour} mark={mark} />
-            <OrbitControls makeDefault enablePan={false} minDistance={3} maxDistance={20} />
+            <OrbitControls makeDefault enablePan={false} minDistance={1} maxDistance={20} />
             <Bloom />
           </Canvas>
           <Status name={YOU.name} colour={YOU.colour} read={yours} mark={mark} note={!running && !last ? "parado: a primeira tecla começa" : undefined} />
@@ -179,9 +179,9 @@ export function PracticeView({
           <div className="relative min-h-0 bg-[#050a1a]">
             <Canvas dpr={[1, 2]} camera={{ fov: 44, near: 0.05, far: 100 }} gl={{ antialias: true }}>
               <Lights />
-              <Framing mark={mark} />
+              <Framing towards={ballAt(mark)} />
               <NoseRig read={theirs} team={1} trail={KEY.colour} mark={mark} />
-              <OrbitControls makeDefault enablePan={false} minDistance={3} maxDistance={20} />
+              <OrbitControls makeDefault enablePan={false} minDistance={1} maxDistance={20} />
               <Bloom />
             </Canvas>
             <Status name={KEY.name} colour={KEY.colour} read={theirs} mark={mark} />
