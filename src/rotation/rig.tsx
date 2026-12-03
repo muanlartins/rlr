@@ -8,12 +8,14 @@
  * mark stays put, and the push splits into what goes towards the mark and
  * what goes off to the side.
  */
-import { Line, useGLTF } from "@react-three/drei"
+import { Grid, Line, useGLTF } from "@react-three/drei"
 import { useFrame, useThree } from "@react-three/fiber"
 import { useEffect, useMemo, useRef, useState } from "react"
 import {
+  BackSide,
   Box3,
   BufferGeometry,
+  CanvasTexture,
   ConeGeometry,
   CylinderGeometry,
   Float32BufferAttribute,
@@ -25,7 +27,9 @@ import {
   Mesh,
   MeshBasicMaterial,
   type PerspectiveCamera,
+  PlaneGeometry,
   Quaternion,
+  ShaderMaterial,
   SphereGeometry,
   Vector2,
   Vector3,
@@ -191,6 +195,86 @@ export function GameBall({ at }: { at: Vector3 }) {
     return copy
   }, [scene])
   return <primitive object={model} position={at} />
+}
+
+/** Where the floor is drawn, metres below the car: it hangs in the air, a jump or two up. */
+export const FLOOR = -3
+
+/**
+ * Something to see depth against: a sky darkening up from the horizon (Klein blue, far darker below), and a
+ * grid on the floor fading into the distance.
+ */
+export function Backdrop() {
+  const sky = useMemo(
+    () =>
+      new ShaderMaterial({
+        side: BackSide,
+        depthWrite: false,
+        // Linear colours: the output pass turns them to the screen's.
+        vertexShader: "varying vec3 v; void main() { v = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+        fragmentShader: `varying vec3 v;
+          void main() {
+            vec3 top = vec3(0.002, 0.004, 0.016);
+            vec3 horizon = vec3(0.010, 0.024, 0.095);
+            vec3 below = vec3(0.001, 0.002, 0.008);
+            vec3 c = v.y > 0.0 ? mix(horizon, top, smoothstep(0.0, 0.55, v.y)) : mix(horizon, below, smoothstep(0.0, 0.18, -v.y));
+            gl_FragColor = vec4(c, 1.0);
+          }`,
+      }),
+    [],
+  )
+  return (
+    <>
+      <mesh material={sky} renderOrder={-1}>
+        <sphereGeometry args={[70, 32, 16]} />
+      </mesh>
+      <Grid
+        position={[0, FLOOR, 0]}
+        infiniteGrid
+        cellSize={1}
+        cellThickness={0.6}
+        cellColor="#1d3170"
+        sectionSize={4}
+        sectionThickness={1.1}
+        sectionColor="#3557c4"
+        fadeDistance={45}
+        fadeStrength={1.6}
+      />
+    </>
+  )
+}
+
+/** A soft round shadow on the floor, under something: its mesh (move `position.x`/`z`), and a tint for its colour and strength. */
+export function floorSpot() {
+  const texture = SPOT_TEXTURE()
+  const material = new MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false })
+  const mesh = new Mesh(new PlaneGeometry(2.4, 2.4), material)
+  mesh.rotation.x = -Math.PI / 2
+  mesh.position.y = FLOOR + 0.01
+  return {
+    mesh,
+    tint: (colour: string, strength: number) => {
+      material.color.set(colour)
+      material.opacity = strength
+    },
+  }
+}
+
+/** A white disc fading out from its middle, made once. */
+let spotTexture: CanvasTexture | undefined
+function SPOT_TEXTURE() {
+  if (spotTexture) return spotTexture
+  const canvas = document.createElement("canvas")
+  canvas.width = canvas.height = 64
+  const g = canvas.getContext("2d")!
+  const fade = g.createRadialGradient(32, 32, 0, 32, 32, 32)
+  fade.addColorStop(0, "rgba(255,255,255,0.55)")
+  fade.addColorStop(0.5, "rgba(255,255,255,0.22)")
+  fade.addColorStop(1, "rgba(255,255,255,0)")
+  g.fillStyle = fade
+  g.fillRect(0, 0, 64, 64)
+  spotTexture = new CanvasTexture(canvas)
+  return spotTexture
 }
 
 /** Bloom on what's drawn bright (the arrows, the mark), as the Losfeld visualizer has it. */

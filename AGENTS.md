@@ -303,12 +303,16 @@ the game's. Read `README.md` for what it does and the credits.
   within for good, as the gabarito's), or after 5 s. Beside it, on the same clock, the gabarito (the mark's
   directional plan), which runs alongside while you turn; then both play back together, with the keys of each.
 - "Sombras" (`shadows.tsx`, Luan, 2026-12-03, after an exercise seen on Instagram; meant to make landing on the
-  wheels automatic): see-through Octanes come from ahead one at a time, every 2/1.5/1 s, each turned 30–60°,
+  wheels automatic): see-through Octanes come from ahead one at a time, every 5/3/1 s (Fácil/Médio/Difícil; he
+  found 2 s too hard) or anything from 0.5 to 10 s by half seconds, each turned 30–60°,
   60–110° or 110–170° from the one before about a random axis; turn yours (the whole car, roll included) to fit
   each as it arrives. Graded by the angle of the one turn between the two (`degreesApart`): fitted within 15°,
   close within 30°, the nearest shadow coloured live. Your car keeps its spin between shadows, so stopping
   counts. Ten a round; the first turning key starts it, as in "Girar parado". No gabarito: the quickest keys to a
-  whole orientation haven't been searched.
+  whole orientation haven't been searched. Depth (Luan: the black background gave none): `Backdrop` in `rig.tsx`
+  (a sky darkening up from a Klein-blue horizon, drei's `Grid` on a floor 3 m below), each car's soft shadow on the
+  floor under it (`floorSpot`, tinted as the car), and gates along the way where a shadow is one, two and three
+  intervals out. Only "Sombras" has them so far.
 
 ## Your kickoffs from the game ("Do jogo")
 
