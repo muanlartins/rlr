@@ -49,6 +49,8 @@ the game's. Read `README.md` for what it does and the credits.
 | `src/play/*` | Playing on the physics: `session.ts` (a try: run-up, hand-over, judging the play's goal, the tally; no React), `rewind.ts` (a replay's moment as the physics' state), `play.tsx` (the page, its options in `rlr:play-options`; "Parado" (still) is the default start), `controls-sheet.tsx` |
 | `src/techniques/*` | Técnicas: `keys.ts` (a recipe's key holds and what the game makes of them, as `Input.readKeys`), `recipes.ts` (written by `pnpm techniques`), `catalog.ts` (names, stages, kickoffs and sides, a recipe as moments, grading a try), `attempt.ts` (a run on the physics, no React; in a stage, the keys that aren't yours are the recipe's), `roll.tsx` (the keys along the clock), `page.tsx` (`?tecnicas`, options in `rlr:techniques`), `from-game.ts` + `game-panel.tsx` ("Do jogo": your kickoffs from a replay and the recorded keys) |
 | `src/rotation/*` | Girar no ar (`?girar`, options in `rlr:rotation`): `air.ts` (RocketSim's air control and a flight's boost and gravity, held to the wasm by `tools/rotation/check*.ts`), `flight.ts` (the situations, the touch, the search), `flights.ts` (written by `pnpm flights`, research only now), `marks.ts` (written by `pnpm marks`), `rig.tsx` (the box, the vectors and the panel drawn on the car), `secret.tsx` ("O segredo", the default), `move.tsx` ("Movimento"), `practice.tsx` ("Girar parado"), `shadows.tsx` ("Sombras"), `stage.tsx` (the clock, transport, key lanes and car the views share), `page.tsx` |
+| `src/shots/*` | Chute forte (`?chute`, speed in `rlr:shots`): `page.tsx` (four shots side by side on one clock, their touches lined up), `demos.ts` (written by `pnpm shots`) |
+| `tools/shots/*` | `shot.ts` (one shot on the page's wasm: a car at a still ball, ground or air, jump, air control, flip, powerslide; the ball's speed out and where on the hitbox it touched), `search.ts` + `run.sh` (the hardest shot per situation; `ROBUST=1` scores the mean over the flip ±2 ticks), `timing.ts`, `lever.ts`, `side.ts`, `coming.ts` (sweeps), `demos.ts` (`pnpm shots`) |
 | `tools/rotation/*` | `pnpm flights`: the quickest keys to each situation's ball, per way of turning (see "Steering a flight"); `pnpm marks`: the nose onto a mark and stopped on its centre, by how far and which way (`marks.ts` on `aim.ts`, then `refine-marks.ts`); `contact.ts`: roll at the touch on the wasm; `check.ts`, `check-flight.ts`, `check-touch.ts` hold the model to the wasm; `check-game.ts` holds it to the game, from a jogo-….rlr |
 | `tools/techniques/*` | `pnpm techniques`: the search behind the recipes, on the page's own wasm in Node (see "The techniques") |
 | `tools/teclas/*` | The Windows key recorder for "Do jogo" (`rlr-teclas.ps1`, run by `rlr-teclas.bat`) and `check.ts`, the line-up and fit checked on made-up data (`node_modules/.bin/jiti tools/teclas/check.ts`) |
@@ -316,6 +318,35 @@ the game's. Read `README.md` for what it does and the credits.
   (a sky darkening up from a Klein-blue horizon, drei's `Grid` on a floor 3 m below), each car's soft shadow on the
   floor under it (`floorSpot`, tinted as the car), and gates along the way where a shadow is one, two and three
   intervals out. Only "Sombras" has them so far.
+
+## Shot power ("Chute forte")
+
+- Luan's question (2026-12-03): the hardest shot per situation (ground, air, flip or not); he supposed the hitbox's
+  corner ("quina") hits hardest. RocketSim's car-ball touch (`Ball::_OnHit`) is Bullet's contact with restitution 0
+  and friction 2 (the ball leaves with the touching point's speed, the car being six times heavier) plus the game's
+  extra impulse: the relative speed of the centres times 0.65 (to 500 uu/s), 0.55 (2300), 0.30 (4600), along the
+  centres' line with its height scaled by 0.35 and its part along the car's nose by 0.65. Its size never depends on
+  where the car touches.
+- Findings (`tools/shots`, Octane, still ball; not checked in the game): the ball leaves at ~1.4× the car's speed
+  (1400 driving 69 km/h, 2300 driving 109). Hardest when the push's line (the touching point through the ball's
+  centre) passes through the car's centre of mass and along its way: off the centre the car turns with the blow;
+  off its way only part of its speed pushes. The Octane's centre of mass is at the bottom of its hitbox, so the
+  point is the nose's low front edge, centred: in the air nose first, the ball's centre level with the centre of
+  mass gives 116; 40 uu higher 109, lower 103; 30 uu to the side −6, 90 uu −12. A ball resting on the floor: driving,
+  the nose's top edge touches and the ball rises 17° (109); a short hop (jump held 3–6 ticks, pressed 30–60 ticks
+  before) gives 115–117, flat. So the corner is right only as the low front edge, for that reason.
+- Flips: below 2300 the dodge's ~500 uu/s stays (1400: 69 → 101 km/h, the same pressed 4–12 ticks before the touch).
+  At 2300 the cap at the end of each tick takes it back, so flipping before the touch gains nothing (16–20 ticks
+  early lands on the roof: 95). Pressed on the touch's own tick, the impulse is in the car's speed when Bullet
+  resolves the touch, before the cap: 136–139 km/h; with ±2 ticks of error, ~121 on average. The flip's spin adds
+  little (≤ ~150 uu/s at the touching point: the nose's tip moves down, not ahead).
+- A ball coming at the car adds nothing at 2300 (116–117 for 0–1500 uu/s): with restitution 0 its momentum is
+  taken off the Bullet part, and the extra impulse's factor falls as the relative speed grows.
+- The page (Luan: no controls, in the way of "O segredo"; the ideal point and what not to do, flipping early and
+  the mirror): 2300 at a ball on the floor; the hop, driving in, the hop with a flip 20 ticks early, a powerslide
+  turning onto the mirror. Each draws the hitbox, the centre of mass (on top of everything) and, from the touch,
+  the push's line where it was; the status gives km/h, what touched, how far the line passes from the centre of
+  mass and how far it points off the car's way. The car is orange: Blue's disappears against the dark.
 
 ## Your kickoffs from the game ("Do jogo")
 

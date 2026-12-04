@@ -10,7 +10,8 @@
     "models": "node tools/models.mjs",
     "techniques": "tools/techniques/run.sh",
     "flights": "tools/rotation/run.sh",
-    "marks": "tools/rotation/marks.sh"
+    "marks": "tools/rotation/marks.sh",
+    "shots": "jiti tools/shots/demos.ts"
   },
   "packageManager": "pnpm@11.0.5",
   "dependencies": {
