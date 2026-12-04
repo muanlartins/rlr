@@ -171,7 +171,8 @@ export function shoot(shot: Shot, record?: Frame[]): Result {
     const c = { throttle: 0, steer: 0, pitch: 0, yaw: 0, roll: 0, jump: false, boost: false, handbrake: false }
     if (shot.mode === "chao") {
       const v = Math.hypot(car.vel[0], car.vel[1])
-      c.throttle = 1
+      // Below the throttle's 1410 it lets go of the gas once there, so the car keeps the speed asked.
+      c.throttle = shot.speed < 1400 && v > shot.speed ? 0 : 1
       // Boost held at full speed too, as a player does (it only holds 2300 there); without it, the throttle's 1410.
       c.boost = shot.boost && (shot.speed >= 2300 || (tick > shot.jumpTick && shot.jumpTick >= 0) || v < shot.speed - 5)
       if (shot.jumpTick >= 0 && tick >= shot.jumpTick && tick < shot.jumpTick + shot.jumpHold) c.jump = true

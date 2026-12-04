@@ -1,30 +1,66 @@
 /**
- * Chute forte (`?chute`): where on the car the hardest shot comes from, in the
- * way of Girar no ar's "O segredo": four shots side by side on one clock, their
- * touches lined up, nothing to set. A car at 2300 uu/s at a ball resting on the
- * floor (`demos.ts`, written by `pnpm shots` on the page's RocketSim): a hop
- * onto the nose's low edge, driving straight in, a flip begun too early, and a
- * powerslide onto the mirror. Drawn on each: the Octane's hitbox, its centre of
- * mass, and at the touch the push's line (the ball's centre through the
- * touching point), which the hardest shot sends through the centre of mass.
+ * Chute forte (`?chute`): the hardest shot, in the way of Girar no ar's "O
+ * segredo": four shots side by side on one clock, their touches lined up, no
+ * words beyond their names and km/h. Three scenes (`demos.ts`, written by `pnpm
+ * shots` on the page's RocketSim): where on the car at 2300 (a hop onto the
+ * nose's low edge, driving straight in, a flip begun too early, a powerslide
+ * onto the mirror), which flip at 1400 without boost, and a ball sent 45° to the
+ * side (opened up beforehand, a side flip on the touch, the nose turned late,
+ * the line alone). Drawn on each: the Octane's hitbox and centre of mass, and at
+ * the touch the push's line (the ball's centre through the touching point)
+ * beside the car's way through its centre of mass: the hardest shot lays one on
+ * the other.
  */
 import { Grid, OrbitControls } from "@react-three/drei"
 import { Canvas, useFrame } from "@react-three/fiber"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { BoxGeometry, BufferGeometry, EdgesGeometry, Float32BufferAttribute, type Group, Line, LineBasicMaterial, Quaternion, Vector3 } from "three"
+import { BoxGeometry, BufferGeometry, EdgesGeometry, Float32BufferAttribute, type Group, Line, LineBasicMaterial, LineDashedMaterial, Quaternion, Vector3 } from "three"
 import { loadBindings } from "../physics/bindings"
 import { UU } from "../replay/model"
 import { Bloom, GameBall, INK, Lights } from "../rotation/rig"
 import { type Clock, CarModel, Lane, Ticker, Transport, quaternionOf } from "../rotation/stage"
-import { BEFORE, DEMOS, type Demo } from "./demos"
+import { BEFORE, SCENES, type Demo } from "./demos"
 
-/** What each shot is called, its colour, the part of the car it touched with, and where its camera starts (scene metres from the touch). */
-const LOOKS: Record<string, { name: string; colour: string; part: string; camera: [number, number, number] }> = {
-  ponto: { name: "No ponto: pulinho", colour: INK.push, part: "a quina de baixo do bico", camera: [-1.2, 0.35, 3.3] },
-  reto: { name: "Sem pulinho", colour: INK.pitch, part: "a quina de cima do bico", camera: [-1.2, 0.35, 3.3] },
-  flip: { name: "Flipou cedo", colour: INK.yaw, part: "o teto: o carro já tinha virado", camera: [-1.2, 0.35, 3.3] },
-  retrovisor: { name: "Retrovisor", colour: INK.roll, part: "a lateral, no retrovisor", camera: [-1.4, 1.6, 2.6] },
+const LEVEL: [number, number, number] = [-1.2, 0.35, 3.3]
+const ABOVE: [number, number, number] = [-2.6, 5.4, -1.6]
+
+/** Each scene's tab, and its shots: what each is called, its colour and where its camera starts (scene metres from the touch). */
+const LOOKS: Record<string, { tab: string; sub: string; aim?: number; look?: [number, number, number]; shots: Record<string, { name: string; colour: string; camera: [number, number, number] }> }> = {
+  onde: {
+    tab: "Onde bater",
+    sub: "a 2300",
+    shots: {
+      ponto: { name: "Com pulinho", colour: INK.push, camera: LEVEL },
+      reto: { name: "Sem pulinho", colour: INK.pitch, camera: LEVEL },
+      flip: { name: "Flipou cedo", colour: INK.yaw, camera: LEVEL },
+      retrovisor: { name: "Retrovisor", colour: INK.roll, camera: [-1.4, 1.6, 2.6] },
+    },
+  },
+  flip: {
+    tab: "Qual flip",
+    sub: "a 1400, sem boost",
+    shots: {
+      frontal: { name: "Flip frontal", colour: INK.push, camera: LEVEL },
+      diagonal: { name: "Flip diagonal", colour: INK.pitch, camera: LEVEL },
+      lateral: { name: "Flip lateral", colour: INK.yaw, camera: LEVEL },
+      semflip: { name: "Sem flip", colour: INK.roll, camera: LEVEL },
+    },
+  },
+  lado: {
+    tab: "Chute de lado",
+    sub: "bola sai a 45°",
+    aim: 45,
+    look: [0.9, 0, 0.7],
+    shots: {
+      abriu: { name: "Abriu antes", colour: INK.push, camera: ABOVE },
+      flipLado: { name: "Flip de lado no toque", colour: INK.pitch, camera: ABOVE },
+      vira: { name: "Virou o bico no fim", colour: INK.yaw, camera: ABOVE },
+      linha: { name: "Só bateu de lado", colour: INK.roll, camera: ABOVE },
+    },
+  },
 }
+/** The fastest shot on the page: the bars' full length. */
+const TOP = Math.max(...SCENES.flatMap((scene) => scene.demos.map((d) => d.kmh)))
 
 /** The Octane's hitbox (RocketSim's), in the car's own axes (X ahead, Y up, Z right), metres. */
 const HITBOX = { size: [1.20507, 0.386591, 0.866994], offset: [0.138757, 0.20755, 0] }
@@ -33,19 +69,6 @@ const SAVED = "rlr:shots"
 const ORIGIN = new Vector3()
 const scene = (v: number[], to = new Vector3()) => to.set(v[0] * UU, v[2] * UU, v[1] * UU)
 
-/**
- * The push's line (the touching point through the ball's centre): how far it passes from the car's centre of mass
- * (cm), and how far it points off the car's way just before the touch (degrees).
- */
-function line(demo: Demo) {
-  const b = new Vector3(...demo.ball)
-  const push = b.clone().sub(new Vector3(...demo.contact)).normalize()
-  const miss = new Vector3(...demo.com).sub(b).cross(push).length()
-  const [p, q] = [demo.car[BEFORE - 2], demo.car[BEFORE - 1]]
-  const way = new Vector3(q[0] - p[0], q[1] - p[1], q[2] - p[2]).normalize()
-  return { miss: Math.round(miss), off: Math.round((Math.acos(Math.min(1, way.dot(push))) * 180) / Math.PI) }
-}
-
 export function ShotsPage({ onClose }: { onClose: () => void }) {
   const bindings = useMemo(loadBindings, [])
   const [speed, setSpeed] = useState(() => {
@@ -53,12 +76,21 @@ export function ShotsPage({ onClose }: { onClose: () => void }) {
     return [1, 0.5, 0.25].includes(saved) ? saved : 0.25
   })
   const [playing, setPlaying] = useState(true)
-  const span = DEMOS[0].car.length - 1
+  const [sceneId, setSceneId] = useState("onde")
+  const scene = SCENES.find((x) => x.id === sceneId) ?? SCENES[0]
+  const look = LOOKS[scene.id]
+  const span = scene.demos[0].car.length - 1
   const clock = useRef<Clock>({ tick: 0, playing: true, end: span })
 
   useEffect(() => {
     clock.current.playing = playing
   }, [playing])
+
+  const onScene = (id: string) => {
+    setSceneId(id)
+    clock.current.tick = 0
+    setPlaying(true)
+  }
 
   const onSpeed = (s: number) => {
     setSpeed(s)
@@ -93,60 +125,55 @@ export function ShotsPage({ onClose }: { onClose: () => void }) {
   return (
     <div className="fixed inset-0 flex select-none flex-col bg-[#050a1a] pt-14 font-['Space_Grotesk',system-ui,sans-serif] text-white">
       <div className="grid min-h-0 flex-1 grid-cols-2 grid-rows-2 gap-px bg-white/10">
-        {DEMOS.map((demo, i) => (
-          <div key={demo.id} className="relative min-h-0 bg-[#050a1a]">
+        {scene.demos.map((demo, i) => (
+          <div key={`${scene.id}-${demo.id}`} className="relative min-h-0 bg-[#050a1a]">
             <Canvas dpr={[1, 2]} camera={{ fov: 40, near: 0.05, far: 200 }} gl={{ antialias: true }}>
               <Lights />
               {i === 0 && <Ticker clock={clock} speed={speed} />}
-              <Shot demo={demo} clock={clock} />
+              <Shot demo={demo} look={look.shots[demo.id]} aim={look.aim} shift={look.look} clock={clock} />
               <Bloom />
             </Canvas>
-            <Status demo={demo} clock={clock} />
+            <Status demo={demo} look={look.shots[demo.id]} clock={clock} />
           </div>
         ))}
       </div>
 
-      <div className="border-t border-white/10 bg-[#0b1430]/95 px-4 py-3 text-[12px]">
-        <div className="mx-auto max-w-[1100px]">
-          <p className="text-[15px] font-medium">
-            O chute mais forte não vem da quina: vem da <span style={{ color: INK.push }}>linha do toque</span> passar pelo centro do carro e apontar pra onde ele vai.
-          </p>
-          <p className="mt-1 leading-relaxed text-white/55">
-            A bolinha branca é o centro de massa do carro e a caixa é a hitbox do Octane. A linha do toque vai do ponto que encostou até o centro da bola: é por ela que a bola
-            é empurrada. Passando pelo centro de massa, o carro inteiro empurra; passando longe, o carro gira com a pancada e a força vai embora no giro. E só a parte da
-            velocidade do carro que vai ao longo da linha vira chute. No Octane o centro de massa fica embaixo, na altura do fundo do bico, e por isso a quina de baixo do bico
-            é o ponto. Com a bola parada no chão, dirigindo, ela pega a quina de cima e a linha sai inclinada; um pulinho curto (pular e soltar, uns 0,25 a 0,5 s antes) põe a
-            quina de baixo na altura dela.
-          </p>
-          <p className="mt-1 leading-relaxed text-white/55">
-            Flip em supersônico não soma: o jogo corta o carro em 2300 no fim de cada tick, e flipar antes só faz bater com o teto. A exceção é o flip apertado no tick exato
-            do toque (8 ms), que chega a 136 km/h. Sem boost, a 1400, o flip vale: de 69 pra 101 km/h, apertado de 0,03 a 0,1 s antes do toque.
-          </p>
-          <div className="mt-2.5 space-y-1.5">
-            {DEMOS.map((demo) => (
-              <Lane
-                key={demo.id}
-                name={LOOKS[demo.id].name}
-                colour={LOOKS[demo.id].colour}
-                run={{ keys: demo.keys, touch: BEFORE }}
-                span={span}
-                bindings={bindings}
-                clock={clock}
-                note={`${demo.kmh} km/h`}
-                gutter={210}
-              />
-            ))}
-          </div>
+      <div className="border-t border-white/10 bg-[#0b1430]/95 px-4 py-2.5 text-[12px]">
+        <div className="mx-auto max-w-[1100px] space-y-1.5">
+          {scene.demos.map((demo) => (
+            <Lane
+              key={`${scene.id}-${demo.id}`}
+              name={look.shots[demo.id].name}
+              colour={look.shots[demo.id].colour}
+              run={{ keys: demo.keys, touch: BEFORE }}
+              span={span}
+              bindings={bindings}
+              clock={clock}
+              note={`${demo.kmh} km/h`}
+              gutter={230}
+            />
+          ))}
           <Transport clock={clock} playing={playing} setPlaying={setPlaying} speed={speed} onSpeed={onSpeed} />
-          <p className="mt-1.5 text-[11px] text-white/35">Física do RocketSim (o mesmo motor do RLR): Octane a 2300 uu/s, bola parada no chão. Ainda não conferido no jogo.</p>
         </div>
       </div>
 
-      <div className="absolute left-4 top-3 flex items-center gap-2 text-[12px]">
+      <div className="absolute left-4 top-2.5 flex items-center gap-3 text-[12px]">
         <button onClick={onClose} className="h-9 rounded-full border border-white/10 bg-[#0b1430]/85 px-3.5 text-white/80 backdrop-blur hover:bg-white/10">
           ← Início
         </button>
         <span className="text-[14px] font-medium">Chute forte</span>
+        <div className="flex rounded-full border border-white/10 bg-[#0b1430]/85 p-0.5">
+          {SCENES.map((x) => (
+            <button
+              key={x.id}
+              onClick={() => onScene(x.id)}
+              className={`rounded-full px-3.5 py-1 text-left leading-tight ${x.id === scene.id ? "bg-white/15 text-white" : "text-white/55 hover:text-white/85"}`}
+            >
+              <span className="block text-[13px]">{LOOKS[x.id].tab}</span>
+              <span className="block text-[10px] text-white/45">{LOOKS[x.id].sub}</span>
+            </button>
+          ))}
+        </div>
       </div>
     </div>
   )
@@ -158,9 +185,14 @@ const va = new Vector3()
 const vb = new Vector3()
 const right = (f: number[], u: number[]) => [u[1] * f[2] - u[2] * f[1], u[2] * f[0] - u[0] * f[2], u[0] * f[1] - u[1] * f[0]]
 
-/** One shot: the car (orange: Blue's disappears against the dark; with its hitbox and centre of mass), the ball and its way out, and at the touch, frozen where it happened, the push's line. */
-function Shot({ demo, clock }: { demo: Demo; clock: React.RefObject<Clock> }) {
-  const look = LOOKS[demo.id]
+type Look = (typeof LOOKS)[string]["shots"][string]
+
+/**
+ * One shot: the car (orange: Blue's disappears against the dark; with its hitbox and centre of mass), the ball and
+ * its way out, where it has to go (`aim`, degrees right of the car's way, dashed from the ball), and at the touch,
+ * frozen where it happened, the push's line and the car's way through its centre of mass (dashed).
+ */
+function Shot({ demo, look, aim, shift = [-0.35, 0, 0], clock }: { demo: Demo; look: Look; aim?: number; shift?: [number, number, number]; clock: React.RefObject<Clock> }) {
   const car = useRef<Group>(null)
   const ball = useRef<Group>(null)
   const touch = useRef<Group>(null)
@@ -187,8 +219,34 @@ function Shot({ demo, clock }: { demo: Demo; clock: React.RefObject<Clock> }) {
     const end = c.clone().add(c.clone().sub(b).normalize().multiplyScalar(1.1))
     return new BufferGeometry().setFromPoints([b, end])
   }, [demo])
+  // The car's way just before the touch, through its centre of mass: from behind it on to past the ball.
+  const way = useMemo(() => {
+    const [p, q] = [scene(demo.car[BEFORE - 2]), scene(demo.car[BEFORE - 1])]
+    const dir = q.sub(p).normalize()
+    const com = scene(demo.com)
+    const l = new Line(
+      new BufferGeometry().setFromPoints([com.clone().addScaledVector(dir, -1.4), com.clone().addScaledVector(dir, 3)]),
+      new LineDashedMaterial({ color: "#ffffff", dashSize: 0.08, gapSize: 0.06, transparent: true, opacity: 0.75, depthTest: false, toneMapped: false }),
+    )
+    l.computeLineDistances()
+    l.renderOrder = 12
+    return l
+  }, [demo])
+  // Where the ball has to go: dashed from its centre, which its trail lays on when it goes there.
+  const target = useMemo(() => {
+    if (aim === undefined) return null
+    const b = scene(demo.ball)
+    const a = (aim * Math.PI) / 180
+    const dir = new Vector3(Math.cos(a), 0, Math.sin(a))
+    const l = new Line(
+      new BufferGeometry().setFromPoints([b, b.clone().addScaledVector(dir, 6)]),
+      new LineDashedMaterial({ color: "#ffffff", dashSize: 0.25, gapSize: 0.15, transparent: true, opacity: 0.3, toneMapped: false }),
+    )
+    l.computeLineDistances()
+    return l
+  }, [demo, aim])
   // The camera looks a little behind the touch, so the car comes out from under the status in the corner.
-  const at = useMemo(() => ({ contact: scene(demo.contact), com: scene(demo.com), target: scene(demo.contact).add(new Vector3(-0.35, 0, 0)) }), [demo])
+  const at = useMemo(() => ({ contact: scene(demo.contact), com: scene(demo.com), target: scene(demo.contact).add(new Vector3(...shift)) }), [demo, shift])
 
   useFrame(() => {
     const t = Math.max(0, Math.min(clock.current.tick, demo.car.length - 1))
@@ -235,7 +293,9 @@ function Shot({ demo, clock }: { demo: Demo; clock: React.RefObject<Clock> }) {
         <GameBall at={ORIGIN} />
       </group>
       <primitive object={trail} />
+      {target && <primitive object={target} />}
       <group ref={touch} visible={false}>
+        <primitive object={way} />
         <lineSegments geometry={line} renderOrder={12}>
           <lineBasicMaterial color={look.colour} depthTest={false} toneMapped={false} />
         </lineSegments>
@@ -270,9 +330,8 @@ function StartCamera({ target, offset }: { target: Vector3; offset: [number, num
   return null
 }
 
-/** The shot's name, and once it's hit, its km/h, what touched and how far the push's line went from the centre of mass. */
-function Status({ demo, clock }: { demo: Demo; clock: React.RefObject<Clock> }) {
-  const look = LOOKS[demo.id]
+/** The shot's name, and once it's hit, its km/h and a bar for it. */
+function Status({ demo, look, clock }: { demo: Demo; look: Look; clock: React.RefObject<Clock> }) {
   const [after, setAfter] = useState(false)
   useEffect(() => {
     let frame = 0
@@ -283,26 +342,21 @@ function Status({ demo, clock }: { demo: Demo; clock: React.RefObject<Clock> }) 
     frame = requestAnimationFrame(loop)
     return () => cancelAnimationFrame(frame)
   }, [clock])
-  const { miss, off } = line(demo)
-  // A few cm on a car 120 long is the centre.
-  const centred = miss <= 6
-  const along = off <= 5
   return (
-    <div className="pointer-events-none absolute left-3 top-3 rounded-xl bg-[#0b1430]/80 px-3 py-2 backdrop-blur">
-      <p className="flex items-center gap-1.5 text-[14px] font-medium">
+    <div className="pointer-events-none absolute left-3 top-3 w-[220px] rounded-xl bg-[#0b1430]/80 px-3 py-2 backdrop-blur">
+      <p className="flex items-center gap-1.5 text-[13px] font-medium">
         <span className="h-2 w-2 rounded-full" style={{ background: look.colour }} />
         {look.name}
       </p>
-      {after ? (
-        <>
-          <p className="mt-0.5 text-[22px] font-medium tabular-nums leading-tight">{demo.kmh} km/h</p>
-          <p className="text-white/60">bateu com {look.part}</p>
-          <p className={centred ? "text-white/85" : "text-[#ff9b9e]"}>{centred ? "✓ linha no centro do carro" : `✗ linha a ${miss} cm do centro do carro`}</p>
-          <p className={along ? "text-white/85" : "text-[#ff9b9e]"}>{along ? "✓ na direção em que o carro vai" : `✗ ${off}° fora da direção do carro`}</p>
-        </>
-      ) : (
-        <p className="mt-0.5 text-white/55">chegando a 2300…</p>
-      )}
+      <p className={`mt-0.5 text-[26px] font-medium tabular-nums leading-tight transition-opacity ${after ? "opacity-100" : "opacity-0"}`}>
+        {demo.kmh} <span className="text-[13px] text-white/55">km/h</span>
+      </p>
+      <div className="mt-1 h-1.5 rounded-full bg-white/10">
+        <div
+          className="h-full rounded-full transition-[width] duration-500 ease-out"
+          style={{ width: after ? `${(demo.kmh / TOP) * 100}%` : "0%", background: look.colour }}
+        />
+      </div>
     </div>
   )
 }

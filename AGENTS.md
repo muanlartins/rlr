@@ -49,8 +49,8 @@ the game's. Read `README.md` for what it does and the credits.
 | `src/play/*` | Playing on the physics: `session.ts` (a try: run-up, hand-over, judging the play's goal, the tally; no React), `rewind.ts` (a replay's moment as the physics' state), `play.tsx` (the page, its options in `rlr:play-options`; "Parado" (still) is the default start), `controls-sheet.tsx` |
 | `src/techniques/*` | Técnicas: `keys.ts` (a recipe's key holds and what the game makes of them, as `Input.readKeys`), `recipes.ts` (written by `pnpm techniques`), `catalog.ts` (names, stages, kickoffs and sides, a recipe as moments, grading a try), `attempt.ts` (a run on the physics, no React; in a stage, the keys that aren't yours are the recipe's), `roll.tsx` (the keys along the clock), `page.tsx` (`?tecnicas`, options in `rlr:techniques`), `from-game.ts` + `game-panel.tsx` ("Do jogo": your kickoffs from a replay and the recorded keys) |
 | `src/rotation/*` | Girar no ar (`?girar`, options in `rlr:rotation`): `air.ts` (RocketSim's air control and a flight's boost and gravity, held to the wasm by `tools/rotation/check*.ts`), `flight.ts` (the situations, the touch, the search), `flights.ts` (written by `pnpm flights`, research only now), `marks.ts` (written by `pnpm marks`), `rig.tsx` (the box, the vectors and the panel drawn on the car), `secret.tsx` ("O segredo", the default), `move.tsx` ("Movimento"), `practice.tsx` ("Girar parado"), `shadows.tsx` ("Sombras"), `stage.tsx` (the clock, transport, key lanes and car the views share), `page.tsx` |
-| `src/shots/*` | Chute forte (`?chute`, speed in `rlr:shots`): `page.tsx` (four shots side by side on one clock, their touches lined up), `demos.ts` (written by `pnpm shots`) |
-| `tools/shots/*` | `shot.ts` (one shot on the page's wasm: a car at a still ball, ground or air, jump, air control, flip, powerslide; the ball's speed out and where on the hitbox it touched), `search.ts` + `run.sh` (the hardest shot per situation; `ROBUST=1` scores the mean over the flip ±2 ticks), `timing.ts`, `lever.ts`, `side.ts`, `coming.ts` (sweeps), `demos.ts` (`pnpm shots`) |
+| `src/shots/*` | Chute forte (`?chute`, speed in `rlr:shots`): `page.tsx` (three scenes as tabs, each four shots side by side on one clock, their touches lined up), `demos.ts` (written by `pnpm shots`) |
+| `tools/shots/*` | `shot.ts` (one shot on the page's wasm: a car at a still ball, ground or air, jump, air control, flip, powerslide; the ball's speed out and where on the hitbox it touched), `optimize.ts` (the shared search: random tries, then walking the best), `search.ts` + `run.sh` (the hardest shot per situation; `ROBUST=1` scores the mean over the flip ±2 ticks), `flips.ts` (which flip, per speed), `angle.ts` (a ball sent off the car's way, per technique), `timing.ts`, `lever.ts`, `side.ts`, `coming.ts` (sweeps), `demos.ts` (`pnpm shots`) |
 | `tools/rotation/*` | `pnpm flights`: the quickest keys to each situation's ball, per way of turning (see "Steering a flight"); `pnpm marks`: the nose onto a mark and stopped on its centre, by how far and which way (`marks.ts` on `aim.ts`, then `refine-marks.ts`); `contact.ts`: roll at the touch on the wasm; `check.ts`, `check-flight.ts`, `check-touch.ts` hold the model to the wasm; `check-game.ts` holds it to the game, from a jogo-….rlr |
 | `tools/techniques/*` | `pnpm techniques`: the search behind the recipes, on the page's own wasm in Node (see "The techniques") |
 | `tools/teclas/*` | The Windows key recorder for "Do jogo" (`rlr-teclas.ps1`, run by `rlr-teclas.bat`) and `check.ts`, the line-up and fit checked on made-up data (`node_modules/.bin/jiti tools/teclas/check.ts`) |
@@ -342,11 +342,23 @@ the game's. Read `README.md` for what it does and the credits.
   little (≤ ~150 uu/s at the touching point: the nose's tip moves down, not ahead).
 - A ball coming at the car adds nothing at 2300 (116–117 for 0–1500 uu/s): with restitution 0 its momentum is
   taken off the Bullet part, and the extra impulse's factor falls as the relative speed grows.
-- The page (Luan: no controls, in the way of "O segredo"; the ideal point and what not to do, flipping early and
-  the mirror): 2300 at a ball on the floor; the hop, driving in, the hop with a flip 20 ticks early, a powerslide
-  turning onto the mirror. Each draws the hitbox, the centre of mass (on top of everything) and, from the touch,
-  the push's line where it was; the status gives km/h, what touched, how far the line passes from the centre of
-  mass and how far it points off the car's way. The car is orange: Blue's disappears against the dark.
+- Which flip below supersonic (`flips.ts`, a floor ball, each at its best hop, timing and line, ±2 ticks): front
+  best. 1000 without boost: none 55, front 81, diagonal 76, side 66; 1400: 76, 101, 96, 85. With boost the car
+  reaches 2300 before the touch anyway and they all give 117–121.
+- A ball sent off the car's way (`angle.ts`, best of each, within 3°; 2300 / 1400 without boost): only the line
+  (hitting the ball's side) 102/65 at 15–30°, 79/55 at 45°, nothing hard beyond. A hop keeps 108/71 to 30°. At 45°
+  and over the car's way has to turn: the nose turned in the last ~0.2 s (steer 0.75–1, with the jump on the
+  touch) 101 at 45°; a side flip toward where the ball goes, pressed 0–4 ticks before the touch, 108–112 at 32–44°
+  (at 2300 its sideways impulse turns the car's velocity before the cap). 60°: 79/70 at best, 75°: ~55. Below
+  2300 the flip's direction follows the angle: front to 15°, diagonal 30–45°, side beyond. Turning beforehand (the
+  same run aimed at 45°) keeps the full 117.
+- The page (Luan: no controls, in the way of "O segredo"; then: no text, the visual first): three scenes as tabs,
+  four shots each with only their names, km/h and a bar. "Onde bater" (2300): the hop, driving in, the hop with a
+  flip 20 ticks early, a powerslide onto the mirror. "Qual flip" (1400 without boost): front, diagonal, side, none.
+  "Chute de lado" (45°, seen from above, the aim dashed from the ball): turned beforehand (`turn` rotates the
+  hop's run), the side flip on the touch, the nose turned late, the line alone. Each draws the hitbox, the centre
+  of mass (on top of everything) and, from the touch, the push's line and the car's way through its centre of mass
+  (dashed): the hardest lays one on the other. The car is orange: Blue's disappears against the dark.
 
 ## Your kickoffs from the game ("Do jogo")
 
