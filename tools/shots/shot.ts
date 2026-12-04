@@ -43,6 +43,10 @@ export interface Shot {
   flipTick: number
   flipFwd: number
   flipSide: number
+  /** On the ground: steering from `steerTick` (-1: none), -1..1, with powerslide or not. */
+  steerTick: number
+  steer: number
+  slide: boolean
   /** Boost held all the way. */
   boost: boolean
 }
@@ -53,6 +57,7 @@ export const BASE: Shot = {
   jumpTick: -1, jumpHold: 10,
   rotTick: -1, rotPitch: 0, rotYaw: 0, rotRoll: 0,
   flipTick: -1, flipFwd: 1, flipSide: 0,
+  steerTick: -1, steer: 0, slide: false,
   boost: true,
 }
 
@@ -80,6 +85,17 @@ export interface Result {
   point: [number, number, number]
   region: string
   touches: number
+  /** At the first touch, as the tick began (game units): the touching point, the car's centre of mass and the ball's centre. */
+  contact: number[]
+  com: number[]
+  ball: number[]
+}
+
+/** What a tick was, for drawing: the car and the ball after it, and what was pressed. */
+export interface Frame {
+  car: { pos: number[]; forward: number[]; right: number[]; up: number[] }
+  ball: number[]
+  controls: { throttle: number; steer: number; pitch: number; yaw: number; roll: number; jump: boolean; boost: boolean; handbrake: boolean }
 }
 
 let rs: Rs
@@ -119,7 +135,7 @@ export function regionOf(local: number[]): string {
   return (parts.length === 3 ? "canto " : "quina ") + parts.join("-")
 }
 
-export function shoot(shot: Shot): Result {
+export function shoot(shot: Shot, record?: Frame[]): Result {
   const { distance, ticks: arrive } = approach(shot)
   wasm._rs_renew_car(0)
   const ballPos = [0, shot.dy, shot.ballZ]
@@ -156,8 +172,13 @@ export function shoot(shot: Shot): Result {
     if (shot.mode === "chao") {
       const v = Math.hypot(car.vel[0], car.vel[1])
       c.throttle = 1
-      c.boost = shot.boost && (tick > shot.jumpTick && shot.jumpTick >= 0 ? true : v < shot.speed - 5)
+      // Boost held at full speed too, as a player does (it only holds 2300 there); without it, the throttle's 1410.
+      c.boost = shot.boost && (shot.speed >= 2300 || (tick > shot.jumpTick && shot.jumpTick >= 0) || v < shot.speed - 5)
       if (shot.jumpTick >= 0 && tick >= shot.jumpTick && tick < shot.jumpTick + shot.jumpHold) c.jump = true
+      if (shot.steerTick >= 0 && tick >= shot.steerTick) {
+        c.steer = shot.steer
+        c.handbrake = shot.slide
+      }
     } else c.boost = shot.boost
     if (shot.rotTick >= 0 && tick >= shot.rotTick) {
       c.pitch = shot.rotPitch
@@ -178,6 +199,10 @@ export function shoot(shot: Shot): Result {
     const now = rs.touched()
     const ball = rs.ballState()
     speeds[tick] = ball.vel
+    if (record) {
+      const after = rs.car()
+      record.push({ car: { pos: after.pos, forward: after.forward, right: after.right, up: after.up }, ball: ball.pos, controls: c })
+    }
     if (now >= 0 && now !== before) {
       touches++
       last = tick
@@ -188,9 +213,9 @@ export function shoot(shot: Shot): Result {
         firstBall = ballBefore
       }
     }
-    if (first >= 0 && tick > last + 20) break
+    if (first >= 0 && (record ? tick >= first + 60 : tick > last + 20)) break
   }
-  if (first < 0 || !firstCar) return { touched: false, speed: 0, kmh: 0, right: 0, up: 0, tick: -1, carSpeed: 0, spin: 0, pointSpeed: 0, point: [0, 0, 0], region: "", touches: 0 }
+  if (first < 0 || !firstCar) return { touched: false, speed: 0, kmh: 0, right: 0, up: 0, tick: -1, carSpeed: 0, spin: 0, pointSpeed: 0, point: [0, 0, 0], region: "", touches: 0, contact: [], com: [], ball: [] }
   // The ball's speed a tick after the car last pushed it (the push is added at the end of a tick).
   const v = speeds[Math.min(last + 1, speeds.length - 1)] ?? speeds[last]
   const car = firstCar
@@ -215,5 +240,8 @@ export function shoot(shot: Shot): Result {
     point: local as [number, number, number],
     region: regionOf(local),
     touches,
+    contact: world,
+    com: car.pos,
+    ball: firstBall,
   }
 }

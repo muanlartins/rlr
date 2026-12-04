@@ -131,7 +131,7 @@ function Icon({ d }: { d: string }) {
   )
 }
 
-export const KEY_ORDER: Key[] = ["boost", "forward", "back", "left", "right", "powerslide", "rollLeft", "rollRight"]
+export const KEY_ORDER: Key[] = ["boost", "forward", "back", "left", "right", "jump", "powerslide", "rollLeft", "rollRight"]
 
 interface Hold {
   key: Key
@@ -164,9 +164,12 @@ export function Lane({
   bindings,
   clock,
   note,
+  gutter = 150,
 }: {
   name: string
   colour: string
+  /** The width of the name's column, px (the key caps hang into it). */
+  gutter?: number
   run?: { keys: Key[][]; touch?: number }
   live?: React.RefObject<{ phase: string; keys: Key[][] }>
   span: number
@@ -201,7 +204,7 @@ export function Lane({
   const touch = live ? undefined : run?.touch
 
   return (
-    <div className="grid grid-cols-[150px_1fr] items-center gap-3">
+    <div className="grid items-center gap-3" style={{ gridTemplateColumns: `${gutter}px 1fr` }}>
       <div>
         <p className="flex items-center gap-1.5 text-white/85">
           <span className="h-2 w-2 rounded-full" style={{ background: colour }} />

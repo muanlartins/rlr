@@ -27,8 +27,8 @@ type State = { status: "empty" } | { status: "loading"; name: string } | { statu
 /** Files that belong to Técnicas: a jogo-….rlr, or a replay with its keys. */
 const forTechniques = (files: File[]) => files.some((file) => /\.(rlr|tsv|txt)$/i.test(file.name))
 
-/** The home, the replays and the board; `onTechniques` opens Técnicas with files dropped or picked here, `onRotation` Girar no ar. */
-export function App({ onTechniques, onRotation }: { onTechniques: (files: File[]) => void; onRotation: () => void }) {
+/** The home, the replays and the board; `onTechniques` opens Técnicas with files dropped or picked here, `onRotation` Girar no ar, `onShots` Chute forte. */
+export function App({ onTechniques, onRotation, onShots }: { onTechniques: (files: File[]) => void; onRotation: () => void; onShots: () => void }) {
   const [state, setState] = useState<State>({ status: "empty" })
   // A link to a board (#board=…) opens it.
   const [board, setBoard] = useState<Board | undefined>(() => decode(location.hash.match(/^#board=(.+)$/)?.[1] ?? ""))
@@ -213,12 +213,15 @@ export function App({ onTechniques, onRotation }: { onTechniques: (files: File[]
                 Abrir a prancheta
               </button>
             </Door>
-            <Door icon={<KeysIcon />} title="Técnicas" text="No teclado, tecla por tecla: o speedflip (e os seus de verdade, do replay) e como virar o voo até a bola, com e sem air roll.">
+            <Door icon={<KeysIcon />} title="Técnicas" text="No teclado, tecla por tecla: o speedflip (e os seus de verdade, do replay) como virar o voo até a bola, com e sem air roll, e onde bater pro chute mais forte.">
               <button onClick={() => onTechniques([])} className={DOOR_BUTTON}>
                 Speedflip
               </button>
               <button onClick={onRotation} className={DOOR_BUTTON}>
                 Girar no ar
+              </button>
+              <button onClick={onShots} className={DOOR_BUTTON}>
+                Chute forte
               </button>
             </Door>
           </div>
