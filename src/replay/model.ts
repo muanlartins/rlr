@@ -21,6 +21,9 @@ export interface Track {
   spin: Float32Array
   /** 1 where the frame has data; 0 while it's missing (a demolished car, a reset ball). */
   present: Uint8Array
+  /** The positions as drawn, and the curve's tangents through them (`smooth.ts`); `pos` and `vel` stay as recorded. */
+  drawn?: Float32Array
+  tangent?: Float32Array
 }
 
 /** Bits of `Car.flags`. */

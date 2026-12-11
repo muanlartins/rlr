@@ -43,7 +43,9 @@ const q1 = new Quaternion()
 export function poseAt(track: Track, times: Float32Array, { frame, alpha }: Moment, position: Vector3, rotation: Quaternion) {
   if (!track.present[frame]) return false
   const next = Math.min(frame + 1, times.length - 1)
-  const { pos, vel, quat } = track
+  const { quat } = track
+  const pos = track.drawn ?? track.pos
+  const vel = track.tangent ?? track.vel
   if (alpha === 0 || !track.present[next]) {
     position.fromArray(pos, frame * 3)
     rotation.fromArray(quat, frame * 4)

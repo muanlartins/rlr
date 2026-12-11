@@ -384,6 +384,18 @@ function Player({
   /** The telão's list of games, open. */
   const [games, setGames] = useState(false)
   const zoom = telao ? telaoScale() : 1
+  // Zoomed boxes are sized in px: Chrome no longer scales a percentage width back up by the zoom (they came out 1/zoom wide).
+  const width = useWindowWidth()
+  /** How much of the picture's bottom the controls cover (px), so the following cameras frame the play above them. */
+  const [covered, setCovered] = useState(0)
+  const controlsBox = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const box = controlsBox.current
+    if (!box) return
+    const observer = new ResizeObserver(() => setCovered(box.getBoundingClientRect().height))
+    observer.observe(box)
+    return () => observer.disconnect()
+  }, [])
   const lookup = useSync(replay, studioOn && Boolean(vod))
   const { sync, nudge, setNudge } = useLineUp(replay, lookup, vod)
   const shown: Screen = studioOn && vod ? screen : "3d"
@@ -486,7 +498,7 @@ function Player({
   )
   const picture = (
     <>
-      <Scene replay={replay} playback={playback} view={view} tags={tags} />
+      <Scene replay={replay} playback={playback} view={view} tags={tags} covered={covered} />
       {replay.cars.map((car, index) => (
         <span
           key={car.id}
@@ -502,7 +514,7 @@ function Player({
       <Sketch tool={tool} color={ink} strokes={strokes} onChange={setStrokes} />
 
       {shown === "3d" && (
-        <div className="pointer-events-none absolute left-0 top-0 p-4" style={{ zoom, width: `${100 / zoom}%` }}>
+        <div className="pointer-events-none absolute left-0 top-0 p-4" style={{ zoom, width: width / zoom }}>
           <Scoreboard
             replay={replay}
             playback={playback}
@@ -685,7 +697,8 @@ function Player({
         onPointerEnter={() => setOverControls(true)}
         onPointerLeave={() => setOverControls(false)}
         className={`pointer-events-none absolute bottom-0 left-0 space-y-2 p-4 transition-opacity duration-300 [&>*]:pointer-events-auto ${clean ? "opacity-0" : ""}`}
-        style={{ zoom, width: `${100 / zoom}%` }}
+        ref={controlsBox}
+        style={{ zoom, width: width / zoom }}
       >
         {gauge}
         {bar}
@@ -719,6 +732,17 @@ function useControlsWanted(ms: number) {
     }
   }, [ms])
   return wanted
+}
+
+/** The window's width, following resizes. */
+function useWindowWidth() {
+  const [width, setWidth] = useState(() => window.innerWidth)
+  useEffect(() => {
+    const resize = () => setWidth(window.innerWidth)
+    window.addEventListener("resize", resize)
+    return () => window.removeEventListener("resize", resize)
+  }, [])
+  return width
 }
 
 /** Whether the page is full screen. */

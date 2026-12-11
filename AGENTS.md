@@ -77,8 +77,15 @@ the game's. Read `README.md` for what it does and the credits.
 - **Wheels** are separate nodes named `… - FR (Octane)` etc. in Jako's models;
   `build()` hangs each on a steer pivot and a spin pivot. Keep them separate when
   optimising (no `join`/`flatten`/`instance` on cars).
-- **Frames are ~30 a second** and uneven (33–59 ms). Positions are smoothed with a
-  Hermite curve through both frames' velocities, rotations slerped. Anything that
+- **Frames are ~30 a second** and uneven (33–59 ms). What's drawn is smoothed
+  (`replay/smooth.ts`, at load): a rigid body's recorded position and velocity
+  don't agree (network snapshots), and a Hermite curve through the positions with
+  the recorded velocities wobbled (a flying ball's jitter ~210 m/s² on top of
+  gravity, two RLCS games, 2026-12-11). Positions are fused with the velocities
+  forwards and backwards (`TRUST` 0.92, dropped at a velocity jump: touches,
+  bounces, bumps), the curve's tangents taken from the smoothed positions (~9 m/s²,
+  within 0.1 m of the recorded points). `poseAt` reads `drawn`/`tangent`; the
+  physics and the touches keep `pos`/`vel`. Rotations are slerped. Anything that
   shows the past (the ball trail) is read back from the replay, not remembered,
   so scrubbing stays right.
 - **Boost pads**: the worker turns pickup/available events into
@@ -427,8 +434,14 @@ the game's. Read `README.md` for what it does and the credits.
   full screen or "Jogar daqui"; the timeline, scoreboard, cameras and drawing stay, bigger. `&t=` seeks there on
   the first replay; `&escala=` sets the size (else the window's width over 1150, 1.15–2).
 - The size is CSS `zoom` on the overlays only (scoreboard, bottom controls, the list), never on the canvas or the
-  name tags, which are placed in the page's pixels. Zoom applies a percentage height twice, so a zoomed box's
-  height is given in px (`innerHeight / zoom`).
+  name tags, which are placed in the page's pixels. Chrome doesn't scale a zoomed box's percentage sizes back, so
+  zoomed boxes are sized in px (`innerWidth / zoom`, `innerHeight / zoom`); with a percentage width the scoreboard
+  and controls covered only 1/zoom of the width.
+- The following cameras (Diretor, a player's) frame the play above the bottom controls: their height is measured
+  (`covered`) and the camera's centre moved up to the middle of what's left (`setViewOffset` on a taller frame, set
+  every frame since a resize puts the aspect back). The Director's own motion (`MOTION.director` in `cameras.tsx`):
+  the orbit turns at most 2.2 rad/s, tilts -0.3 to 0.6 rad with a high ball, and the camera rides a damped spring,
+  so a ball passing overhead doesn't whip it round; the followed car's name tag is hidden, as a player's is.
 - The games come from the relay (`scripts/rlcs/rlcs.mjs` in the site's repository, port 8803): `GET /estado`
   (series and downloaded replays), `/replays/<id>.replay` (CORS is the relay's). Its base is `&rlcs=`, else the
   replay URL's origin when it's localhost, else `http://127.0.0.1:8803`. A pick opens in place (no reload) and

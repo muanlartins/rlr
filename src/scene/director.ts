@@ -66,7 +66,16 @@ const URGENT = 0.5
 const SHORTEST = 0.8
 const STEP = 0.1
 
+/** Each replay's plan, made once (the camera and the name tags both ask). */
+const plans = new WeakMap<Replay, Shot[]>()
+
 export function plan(replay: Replay): Shot[] {
+  let shots = plans.get(replay)
+  if (!shots) plans.set(replay, (shots = makePlan(replay)))
+  return shots
+}
+
+function makePlan(replay: Replay): Shot[] {
   const list = touches(replay)
   const { times, kickoffs, cars, ball } = replay
   const start = times[0]

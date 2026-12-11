@@ -7,6 +7,7 @@ import { momentAt, poseAt } from "../replay/sample"
 import { Arena } from "./arena"
 import { Ball } from "./ball"
 import { Cameras, type View } from "./cameras"
+import { plan, shotAt } from "./director"
 import { Car } from "./car"
 import { NameTags } from "./name-tags"
 import { Pads } from "./pads"
@@ -15,7 +16,20 @@ import { Trails } from "./trails"
 const ignored = new Quaternion()
 
 /** The 3D view of a replay at the playhead. `tags` are the players' name tags, drawn over it. */
-export function Scene({ replay, playback, view, tags }: { replay: Replay; playback: Playback; view: View; tags: RefObject<(HTMLElement | null)[]> }) {
+export function Scene({
+  replay,
+  playback,
+  view,
+  tags,
+  covered = 0,
+}: {
+  replay: Replay
+  playback: Playback
+  view: View
+  tags: RefObject<(HTMLElement | null)[]>
+  /** How much of the picture's bottom the controls cover (px). */
+  covered?: number
+}) {
   return (
     <Arena>
       <Clock playback={playback} />
@@ -27,11 +41,14 @@ export function Scene({ replay, playback, view, tags }: { replay: Replay; playba
         ))}
       </Suspense>
       {view.kind === "tactic" && <Trails replay={replay} playback={playback} />}
-      <Cameras view={view} replay={replay} playback={playback} />
+      <Cameras view={view} replay={replay} playback={playback} covered={covered} />
       <NameTags
         tags={tags}
         // Like the game, no name over the car you're driving.
-        place={(index, point) => !(view.kind === "player" && view.car === index) && poseAt(replay.cars[index], replay.times, momentAt(replay.times, playback.time), point, ignored)}
+        place={(index, point) =>
+          !(view.kind === "player" && view.car === index) &&
+          !(view.kind === "director" && shotAt(plan(replay), playback.time)?.car === index) &&
+          poseAt(replay.cars[index], replay.times, momentAt(replay.times, playback.time), point, ignored)}
       />
     </Arena>
   )
