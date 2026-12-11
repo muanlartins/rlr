@@ -15,7 +15,8 @@ export function Arena({ children, onMissed }: { children: ReactNode; onMissed?: 
       onPointerMissed={onMissed}
     >
       <color attach="background" args={["#050a1a"]} />
-      <fog attach="fog" args={["#050a1a", 180, 650]} />
+      {/* Close enough to dim the far end of the pitch a little and the stands more: the depth the eye reads. */}
+      <fog attach="fog" args={["#050a1a", 60, 330]} />
       <hemisphereLight args={["#c9d6ff", "#0b1430", 0.6]} />
       <directionalLight position={[40, 80, 20]} intensity={1.6} castShadow shadow-mapSize={[2048, 2048]}>
         <orthographicCamera attach="shadow-camera" args={[-70, 70, 70, -70, 1, 200]} />

@@ -1,6 +1,6 @@
 import { Line } from "@react-three/drei"
 import { useMemo } from "react"
-import { CanvasTexture, DoubleSide, Shape, SRGBColorSpace } from "three"
+import { BufferAttribute, CanvasTexture, DoubleSide, PlaneGeometry, RepeatWrapping, Shape, SRGBColorSpace } from "three"
 import { BACK, CEILING, GOAL, OUTLINE, SIDE, TEAMS } from "./field"
 
 /**
@@ -11,12 +11,18 @@ import { BACK, CEILING, GOAL, OUTLINE, SIDE, TEAMS } from "./field"
 export function Pitch() {
   const floor = useMemo(() => new Shape(OUTLINE.map(([x, z]) => ({ x, y: -z }) as never)), [])
   const markings = useMemo(drawMarkings, [])
+  const floorLattice = useMemo(() => lattice({ every: 3, line: "rgba(220, 230, 255, 0.9)", width: 3 }), [])
 
   return (
     <group>
       <mesh rotation-x={-Math.PI / 2} receiveShadow>
         <shapeGeometry args={[floor]} />
         <meshStandardMaterial map={markings} roughness={0.85} metalness={0.05} />
+      </mesh>
+      {/* The lattice over the floor: what gives the floor its scale and its lines running off into the distance. */}
+      <mesh rotation-x={-Math.PI / 2} position-y={0.01} renderOrder={1}>
+        <shapeGeometry args={[floor]} />
+        <meshBasicMaterial map={floorLattice} transparent opacity={0.13} depthWrite={false} polygonOffset polygonOffsetFactor={-1} />
       </mesh>
       <Walls />
       <Goal team={0} />
@@ -39,24 +45,28 @@ function Walls() {
       result.push({ from: [GOAL.halfWidth, z], to: right, bottom: 0 })
       result.push({ from: [-GOAL.halfWidth, z], to: [GOAL.halfWidth, z], bottom: GOAL.height })
     })
-    return result
+    return result.map((panel) => {
+      const length = Math.hypot(panel.to[0] - panel.from[0], panel.to[1] - panel.from[1])
+      return { ...panel, length, geometry: wallGeometry(length, CEILING - panel.bottom, panel.bottom) }
+    })
   }, [])
 
+  const wallLattice = useMemo(() => lattice({ every: 3, line: "rgba(133, 167, 255, 1)", width: 5, fill: "rgba(133, 167, 255, 0.22)" }), [])
   const ring = (y: number) => [...OUTLINE, OUTLINE[0]].map(([x, z]) => [x, y, z] as [number, number, number])
 
   return (
     <group>
-      {panels.map(({ from, to, bottom }, index) => {
-        const length = Math.hypot(to[0] - from[0], to[1] - from[1])
+      {panels.map(({ from, to, bottom, geometry }, index) => {
         const height = CEILING - bottom
         return (
           <mesh
             key={index}
             position={[(from[0] + to[0]) / 2, bottom + height / 2, (from[1] + to[1]) / 2]}
             rotation-y={-Math.atan2(to[1] - from[1], to[0] - from[0])}
+            geometry={geometry}
+            renderOrder={2}
           >
-            <planeGeometry args={[length, height]} />
-            <meshPhysicalMaterial color="#9fb6ff" transparent opacity={0.05} roughness={0.1} side={DoubleSide} depthWrite={false} />
+            <meshBasicMaterial map={wallLattice} vertexColors transparent side={DoubleSide} depthWrite={false} />
           </mesh>
         )
       })}
@@ -107,6 +117,59 @@ function Goal({ team }: { team: 0 | 1 }) {
 }
 
 /**
+ * The identity's lattice (lines at 45°, one diamond per tile) as a repeating texture, a tile every `every` metres on
+ * geometry whose UVs are in metres.
+ */
+function lattice({ every, line, width, fill }: { every: number; line: string; width: number; fill?: string }) {
+  const size = 256
+  const canvas = document.createElement("canvas")
+  canvas.width = canvas.height = size
+  const g = canvas.getContext("2d")!
+  if (fill) {
+    g.fillStyle = fill
+    g.fillRect(0, 0, size, size)
+  }
+  g.strokeStyle = line
+  g.lineWidth = width
+  // Both diagonals, and their copies across the corners so the lines meet the next tile's.
+  for (const [ax, ay, bx, by] of [
+    [0, 0, size, size],
+    [size, 0, 0, size],
+    [-size, 0, size, 2 * size],
+    [0, -size, 2 * size, size],
+  ]) {
+    g.beginPath()
+    g.moveTo(ax, ay)
+    g.lineTo(bx, by)
+    g.stroke()
+  }
+  const texture = new CanvasTexture(canvas)
+  texture.colorSpace = SRGBColorSpace
+  texture.wrapS = texture.wrapT = RepeatWrapping
+  texture.anisotropy = 8
+  texture.repeat.set(1 / every, 1 / every)
+  return texture
+}
+
+/**
+ * A wall panel with its UVs in metres (so the lattice runs on from panel to panel, from the floor up) and its light
+ * fading upwards: strong by the floor, faint at the ceiling, as the game's glass lit from below.
+ */
+function wallGeometry(length: number, height: number, bottom: number) {
+  const geometry = new PlaneGeometry(length, height, 1, 8)
+  const uv = geometry.getAttribute("uv")
+  const position = geometry.getAttribute("position")
+  const colors = new Float32Array(position.count * 4)
+  for (let i = 0; i < uv.count; i++) {
+    uv.setXY(i, uv.getX(i) * length, uv.getY(i) * height + bottom)
+    const y = position.getY(i) + height / 2 + bottom
+    colors.set([1, 1, 1, 0.16 + 0.6 * Math.pow(1 - y / CEILING, 1.6)], i * 4)
+  }
+  geometry.setAttribute("color", new BufferAttribute(colors, 4))
+  return geometry
+}
+
+/**
  * The floor's paint, drawn on a canvas that spans the pitch: mown stripes,
  * each half washed in its team's colour, and the lines.
  */
@@ -136,6 +199,18 @@ function drawMarkings() {
     g.fillStyle = wash
     g.fillRect(0, Math.min(from, to), width, height / 2)
   }
+
+  // A soft shadow where the floor meets the walls, for the corner's depth.
+  g.save()
+  g.beginPath()
+  OUTLINE.forEach(([x, z], index) => (index ? g.lineTo(...at(x, z)) : g.moveTo(...at(x, z))))
+  g.closePath()
+  g.clip()
+  g.filter = `blur(${px(2.5)}px)`
+  g.strokeStyle = "rgba(0, 4, 20, 0.7)"
+  g.lineWidth = px(7)
+  g.stroke()
+  g.restore()
 
   g.strokeStyle = "rgba(220, 230, 255, 0.55)"
   g.lineWidth = px(0.25)

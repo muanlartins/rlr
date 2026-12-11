@@ -69,6 +69,10 @@ the game's. Read `README.md` for what it does and the credits.
   pitch is not to scale, so `tools/models.mjs` deletes it and `scene/pitch.tsx`
   draws one from RLBot's measurements (`scene/field.ts`). The wall-floor ramps
   (about 2.56 m, not circular) are not modelled yet: the corners are sharp.
+- **Depth** (Luan, 2026-12-11: our walls lacked the game's effects, so the eye lost depth): the identity's lattice
+  (45°, a diamond every 3 m, `lattice()` in `scene/pitch.tsx`) over the floor, faint, and on the walls in Klein claro,
+  strong by the floor and fading towards the ceiling (vertex alpha, UVs in metres so it runs on from panel to panel);
+  a soft shadow where the floor meets the walls; the fog close enough (60–330 m) to dim the far end and the stands.
 - **Placing a car.** The replay gives the centre of mass. The Octane hitbox (the
   Fennec's too) is 1.18 m long, centred 0.14 m ahead of it, and the wheels touch
   the floor 0.17 m below it (`scene/car.tsx`). Every body without its own model
