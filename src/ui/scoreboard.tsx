@@ -9,7 +9,20 @@ import { clock } from "./timeline"
  * `onFollow`, a player is also the way to see from their car (and their number
  * key says so); the one followed is lit.
  */
-export function Scoreboard({ replay, playback, followed, onFollow }: { replay: Replay; playback: Playback; followed?: number; onFollow?: (car: number) => void }) {
+export function Scoreboard({
+  replay,
+  playback,
+  followed,
+  onFollow,
+  teams,
+}: {
+  replay: Replay
+  playback: Playback
+  followed?: number
+  onFollow?: (car: number) => void
+  /** The teams' names, Blue's then Orange's, under the score (the telão's, from the event's list). */
+  teams?: [string, string]
+}) {
   usePlayback(playback)
   const { time } = playback
   const { frame } = momentAt(replay.times, time)
@@ -45,10 +58,18 @@ export function Scoreboard({ replay, playback, followed, onFollow }: { replay: R
           })}
         </ul>
       ))}
-      <div className="order-2 flex items-stretch overflow-hidden rounded-lg text-white shadow-lg">
-        <span className="grid w-12 place-items-center text-xl font-semibold" style={{ background: TEAMS[0].color }}>{score[0]}</span>
-        <span className="grid place-items-center bg-[#0b1430]/90 px-3 font-mono text-[15px] tabular-nums">{clock(replay, time)}</span>
-        <span className="grid w-12 place-items-center text-xl font-semibold" style={{ background: TEAMS[1].color }}>{score[1]}</span>
+      <div className="order-2 flex flex-col items-center gap-1">
+        <div className="flex items-stretch overflow-hidden rounded-lg text-white shadow-lg">
+          <span className="grid w-12 place-items-center text-xl font-semibold" style={{ background: TEAMS[0].color }}>{score[0]}</span>
+          <span className="grid place-items-center bg-[#0b1430]/90 px-3 font-mono text-[15px] tabular-nums">{clock(replay, time)}</span>
+          <span className="grid w-12 place-items-center text-xl font-semibold" style={{ background: TEAMS[1].color }}>{score[1]}</span>
+        </div>
+        {teams && (
+          <div className="flex w-full justify-between gap-3 text-[11px] font-medium text-white/85 [text-shadow:0_1px_3px_rgba(0,0,0,0.8)]">
+            <span className="max-w-32 truncate">{teams[0]}</span>
+            <span className="max-w-32 truncate text-right">{teams[1]}</span>
+          </div>
+        )}
       </div>
     </div>
   )

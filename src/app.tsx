@@ -9,7 +9,7 @@ import type { View } from "./scene/cameras"
 import { TEAMS } from "./scene/field"
 import { Scene } from "./scene/scene"
 import { Announcer } from "./ui/announcer"
-import { ArrowIcon, BoardIcon, KeysIcon, ReplayIcon, CircleIcon, ClearIcon, FullScreenIcon, OrbitIcon, OverheadIcon, PenIcon, StudioIcon, TacticIcon } from "./ui/icons"
+import { ArrowIcon, BoardIcon, KeysIcon, ReplayIcon, CircleIcon, ClearIcon, FullScreenIcon, GamesIcon, OrbitIcon, OverheadIcon, PenIcon, StudioIcon, TacticIcon } from "./ui/icons"
 import { PlayFromHere, Segment, ToolButton } from "./ui/toolbar"
 import { PlayPage, type From } from "./play/play"
 import { BoostGauge } from "./ui/boost"
@@ -20,7 +20,9 @@ import type { Play } from "./studio/plays"
 import { StudioBar, StudioVideo, useLineUp, useSync, type Screen } from "./studio/studio"
 import { toReplay } from "./studio/sync"
 import { INKS, Sketch, type Stroke, type Tool } from "./ui/sketch"
-import { GOAL_LEAD, Timeline } from "./ui/timeline"
+import { clock, GOAL_LEAD, Timeline } from "./ui/timeline"
+import { GamesPanel } from "./ui/games"
+import { relayState, replayUrl, START, TELAO, telaoScale, type RelayReplay } from "./telao"
 
 type State = { status: "empty" } | { status: "loading"; name: string } | { status: "error"; message: string } | { status: "ready"; replay: Replay }
 
@@ -46,6 +48,9 @@ export function App({ onTechniques, onRotation, onShots }: { onTechniques: (file
   const [playing, setPlaying] = useState<From>()
   /** A file is being dragged over the home. */
   const [dragging, setDragging] = useState(false)
+  /** The telão: the event's game on screen (for its teams' names), and where the first replay starts (`&t=`). */
+  const [game, setGame] = useState<RelayReplay>()
+  const [telaoStart, setTelaoStart] = useState(START)
 
   const open = useCallback(async (bytes: Promise<ArrayBuffer>, name: string) => {
     setState({ status: "loading", name })
@@ -99,8 +104,30 @@ export function App({ onTechniques, onRotation, onShots }: { onTechniques: (file
   // ?replay=<url> opens a replay straight away.
   useEffect(() => {
     const url = new URLSearchParams(location.search).get("replay")
-    if (url) void open(fetch(url).then((response) => response.arrayBuffer()), url.split("/").pop()!)
+    if (url) void open(fetch(url).then((response) => (response.ok ? response.arrayBuffer() : Promise.reject(new Error(`${response.status} em ${url}`)))), url.split("/").pop()!)
   }, [open])
+
+  // On the telão, the game the address opened is looked up in the event's list, for its teams' names.
+  useEffect(() => {
+    if (!TELAO) return
+    const id = (new URLSearchParams(location.search).get("replay") ?? "").match(/([\w-]+)\.replay$/)?.[1]
+    if (id) relayState().then((state) => setGame(state.replays.find((each) => each.id === id)), () => undefined)
+  }, [])
+
+  /** The telão's pick from its list of games: opened in place, and the address says so (a reload stays on it). */
+  const openGame = useCallback(
+    (picked: RelayReplay) => {
+      setGame(picked)
+      setTelaoStart(undefined)
+      const query = new URLSearchParams(location.search)
+      query.set("replay", replayUrl(picked.id))
+      query.delete("t")
+      history.replaceState(null, "", `${location.pathname}?${query}`)
+      const url = replayUrl(picked.id)
+      void open(fetch(url).then((response) => (response.ok ? response.arrayBuffer() : Promise.reject(new Error(`${response.status} em ${url}`)))), `${picked.id}.replay`)
+    },
+    [open],
+  )
 
   useEffect(() => {
     const onDrop = (event: DragEvent) => {
@@ -164,8 +191,23 @@ export function App({ onTechniques, onRotation, onShots }: { onTechniques: (file
       ),
     }
     const playMoment = (time: number, car: number, goal?: Goal) => setPlaying({ replay: state.replay, time: inPlay(state.replay, time), car, goal })
-    return <Player key={state.replay.name} replay={state.replay} at={resume} onBoard={openBoard} onPlay={playMoment} vod={vod} onVod={setVod} picker={short ? undefined : picker} short={shortProps} />
+    const telao = TELAO ? { game, onGame: openGame } : undefined
+    return (
+      <Player
+        key={state.replay.name}
+        replay={state.replay}
+        at={resume ?? (TELAO ? telaoStart : undefined)}
+        onBoard={openBoard}
+        onPlay={playMoment}
+        vod={vod}
+        onVod={setVod}
+        picker={short ? undefined : picker}
+        short={shortProps}
+        telao={telao}
+      />
+    )
   }
+  if (TELAO) return <TelaoWaiting state={state} onGame={openGame} />
   const pickReplay = (files: File[]) => {
     if (forTechniques(files)) return onTechniques(files)
     if (!files[0]) return
@@ -293,6 +335,7 @@ function Player({
   onVod,
   picker,
   short,
+  telao,
 }: {
   replay: Replay
   at?: number
@@ -304,6 +347,8 @@ function Player({
   picker?: ReactNode
   /** Recording shorts: the play to line up and loop, and the day's list of them. */
   short?: { play: Play; list: ReactNode }
+  /** On the live's video wall: the event's game on screen and how to open another from its list. */
+  telao?: { game?: RelayReplay; onGame: (game: RelayReplay) => void }
 }) {
   const playback = useMemo(() => {
     const playback = new Playback(replay.times[0], replay.times[replay.times.length - 1], gaps(replay.times))
@@ -335,7 +380,10 @@ function Player({
       // Remembered for this visit only.
     }
   }
-  const studioOn = studio || Boolean(short)
+  const studioOn = !telao && (studio || Boolean(short))
+  /** The telão's list of games, open. */
+  const [games, setGames] = useState(false)
+  const zoom = telao ? telaoScale() : 1
   const lookup = useSync(replay, studioOn && Boolean(vod))
   const { sync, nudge, setNudge } = useLineUp(replay, lookup, vod)
   const shown: Screen = studioOn && vod ? screen : "3d"
@@ -442,7 +490,7 @@ function Player({
         <span
           key={car.id}
           ref={(tag) => void (tags.current[index] = tag)}
-          className="pointer-events-none invisible absolute left-0 top-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium text-white shadow"
+          className={`pointer-events-none invisible absolute left-0 top-0 whitespace-nowrap rounded-full px-2 py-0.5 font-medium text-white shadow ${telao ? "text-[18px]" : "text-[11px]"}`}
           style={{ background: `${TEAMS[car.team].color}cc` }}
         >
           {car.name}
@@ -453,8 +501,22 @@ function Player({
       <Sketch tool={tool} color={ink} strokes={strokes} onChange={setStrokes} />
 
       {shown === "3d" && (
-        <div className="pointer-events-none absolute inset-x-0 top-0 p-4">
-          <Scoreboard replay={replay} playback={playback} followed={view.kind === "player" ? view.car : undefined} onFollow={follow} />
+        <div className="pointer-events-none absolute left-0 top-0 p-4" style={{ zoom, width: `${100 / zoom}%` }}>
+          <Scoreboard
+            replay={replay}
+            playback={playback}
+            followed={view.kind === "player" ? view.car : undefined}
+            onFollow={follow}
+            teams={telao?.game?.azul && telao.game.laranja ? [telao.game.azul, telao.game.laranja] : undefined}
+          />
+        </div>
+      )}
+      {telao && games && (
+        // Zoom scales a percentage height twice, so the room left between the scoreboard and the controls is in px.
+        <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center" style={{ paddingTop: 104 * zoom }}>
+          <div className="flex flex-col" style={{ zoom, maxHeight: innerHeight / zoom - 104 - 150 }}>
+            <GamesPanel current={telao.game?.id} onOpen={(game) => (setGames(false), telao.onGame(game))} onClose={() => setGames(false)} />
+          </div>
         </div>
       )}
 
@@ -545,6 +607,14 @@ function Player({
           <ClearIcon />
         </ToolButton>
       </Segment>
+      {telao ? (
+        <div className="ml-auto flex items-center gap-1">
+          <ToolButton active={games} onClick={() => setGames(!games)} hint="Os jogos do RLCS que já chegaram">
+            <GamesIcon />
+            Jogos
+          </ToolButton>
+        </div>
+      ) : (
       <div className="ml-auto flex items-center gap-1">
         <ToolButton
           onClick={() => {
@@ -571,6 +641,7 @@ function Player({
           <PlayFromHere replay={replay} followed={view.kind === "player" ? view.car : undefined} onPlay={playFrom} />
         </span>
       </div>
+      )}
     </div>
   )
 
@@ -608,11 +679,13 @@ function Player({
       <div
         onPointerEnter={() => setOverControls(true)}
         onPointerLeave={() => setOverControls(false)}
-        className={`pointer-events-none absolute inset-x-0 bottom-0 space-y-2 p-4 transition-opacity duration-300 [&>*]:pointer-events-auto ${clean ? "opacity-0" : ""}`}
+        className={`pointer-events-none absolute bottom-0 left-0 space-y-2 p-4 transition-opacity duration-300 [&>*]:pointer-events-auto ${clean ? "opacity-0" : ""}`}
+        style={{ zoom, width: `${100 / zoom}%` }}
       >
         {gauge}
         {bar}
-        <Timeline replay={replay} playback={playback} range={range} ticks={ticks} onPlayGoal={playGoal}>
+        {telao && !games && <GoalChips replay={replay} playback={playback} />}
+        <Timeline replay={replay} playback={playback} range={range} ticks={ticks} onPlayGoal={telao ? undefined : playGoal}>
           {controls}
         </Timeline>
       </div>
@@ -667,4 +740,49 @@ function Gauge({ car, replay, playback }: { car: Car; replay: Replay; playback: 
   const { frame } = momentAt(replay.times, playback.time)
   const speed = Math.hypot(car.vel[frame * 3], car.vel[frame * 3 + 1], car.vel[frame * 3 + 2]) * 3.6
   return <BoostGauge boost={car.boost[frame]} color={TEAMS[car.team].color} speed={car.present[frame] ? speed : undefined} />
+}
+
+/**
+ * The telão's goals, one chip each (the score after it, who scored; the timeline's marks place them): a click goes
+ * to 6 s before it and plays, the way into every analysis of a goal. The one coming up or just scored is lit.
+ */
+function GoalChips({ replay, playback }: { replay: Replay; playback: Playback }) {
+  usePlayback(playback)
+  if (!replay.goals.length) return null
+  const shown = replay.goals.filter((goal) => goal.time - 6 <= playback.time && playback.time <= goal.reset).at(-1)
+  return (
+    <div className="pointer-events-none! flex flex-wrap gap-1.5">
+      {replay.goals.map((goal) => (
+        <button
+          key={goal.time}
+          onClick={() => {
+            playback.seek(goal.time - 6)
+            playback.set({ playing: true })
+          }}
+          className={`pointer-events-auto flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[12px] backdrop-blur transition-colors ${
+            goal === shown ? "border-white bg-[#f4f5f7] text-[#002fa7]" : "border-white/15 bg-[#0b1430]/85 text-white hover:bg-[#0b1430]"
+          }`}
+          title={`Ver o gol de ${goal.scorer ?? TEAMS[goal.team].name} (${clock(replay, goal.time)})`}
+        >
+          <span className="h-2 w-2 rounded-full" style={{ background: TEAMS[goal.team].color }} />
+          <span className="font-mono tabular-nums">{goal.score.join("–")}</span>
+          <span className="max-w-28 truncate">{goal.scorer ?? TEAMS[goal.team].name}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** The telão before a game is open: loading it, what went wrong, or the list of games to pick from. */
+function TelaoWaiting({ state, onGame }: { state: State; onGame: (game: RelayReplay) => void }) {
+  const zoom = telaoScale()
+  return (
+    <main className="relative grid h-screen w-screen place-items-center overflow-hidden bg-[#050a1a] text-[#f4f5f7]">
+      <div className="flex flex-col items-center gap-4 py-6" style={{ zoom, maxHeight: innerHeight / zoom }}>
+        {state.status === "loading" && <p className="text-[15px] text-white/70">Abrindo o replay…</p>}
+        {state.status === "error" && <p className="max-w-md text-center text-[13px] text-[#ff9b9e]">Não deu para abrir o replay ({state.message}).</p>}
+        {state.status !== "loading" && <GamesPanel onOpen={onGame} />}
+      </div>
+    </main>
+  )
 }

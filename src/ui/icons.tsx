@@ -112,3 +112,10 @@ export const TacticIcon = () => (
   </Icon>
 )
 
+/** The list of games: stacked cards. */
+export const GamesIcon = () => (
+  <Icon>
+    <rect x="2.5" y="5.5" width="11" height="8" rx="1.25" />
+    <path d="M4 3.5h8M5.5 1.75h5" />
+  </Icon>
+)
