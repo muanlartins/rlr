@@ -10,6 +10,7 @@ import { Cameras, type View } from "./cameras"
 import { Car } from "./car"
 import { NameTags } from "./name-tags"
 import { Pads } from "./pads"
+import { Trails } from "./trails"
 
 const ignored = new Quaternion()
 
@@ -25,6 +26,7 @@ export function Scene({ replay, playback, view, tags }: { replay: Replay; playba
           <Car key={car.id} car={car} replay={replay} playback={playback} />
         ))}
       </Suspense>
+      {view.kind === "tactic" && <Trails replay={replay} playback={playback} />}
       <Cameras view={view} replay={replay} playback={playback} />
       <NameTags
         tags={tags}

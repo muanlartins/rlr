@@ -102,3 +102,13 @@ export const SlidersIcon = () => (
     <circle cx="10.5" cy="11.5" r="1.5" fill="#0b1430" />
   </Icon>
 )
+
+/** The tactical view: the pitch from above with a trail curving across it. */
+export const TacticIcon = () => (
+  <Icon>
+    <rect x="1.5" y="3.5" width="13" height="9" rx="1" />
+    <path d="M3.5 10.5c2-4 4 1 6-2.5s2-2 3-2.5" />
+    <circle cx="12.5" cy="5.5" r="1" fill="currentColor" stroke="none" />
+  </Icon>
+)
+

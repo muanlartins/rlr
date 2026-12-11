@@ -9,7 +9,7 @@ import type { View } from "./scene/cameras"
 import { TEAMS } from "./scene/field"
 import { Scene } from "./scene/scene"
 import { Announcer } from "./ui/announcer"
-import { ArrowIcon, BoardIcon, KeysIcon, ReplayIcon, CircleIcon, ClearIcon, FullScreenIcon, OrbitIcon, OverheadIcon, PenIcon, StudioIcon } from "./ui/icons"
+import { ArrowIcon, BoardIcon, KeysIcon, ReplayIcon, CircleIcon, ClearIcon, FullScreenIcon, OrbitIcon, OverheadIcon, PenIcon, StudioIcon, TacticIcon } from "./ui/icons"
 import { PlayFromHere, Segment, ToolButton } from "./ui/toolbar"
 import { PlayPage, type From } from "./play/play"
 import { BoostGauge } from "./ui/boost"
@@ -402,6 +402,7 @@ function Player({
         ArrowRight: () => (event.shiftKey ? playback.seek(playback.time + 5) : step(1)),
         "0": () => setView({ kind: "free" }),
         "9": () => setView({ kind: "overhead" }),
+        "8": () => setView({ kind: "tactic" }),
         p: () => setTool((current) => (current === "pen" ? undefined : "pen")),
         a: () => setTool((current) => (current === "arrow" ? undefined : "arrow")),
         c: () => setTool((current) => (current === "circle" ? undefined : "circle")),
@@ -506,6 +507,10 @@ function Player({
         <ToolButton active={view.kind === "overhead"} onClick={() => setView({ kind: "overhead" })} hint="De cima (9)">
           <OverheadIcon />
           De cima
+        </ToolButton>
+        <ToolButton active={view.kind === "tactic"} onClick={() => setView({ kind: "tactic" })} hint="Tática: o campo inteiro de cima, com o rastro de cada carro e da bola (8)">
+          <TacticIcon />
+          Tática
         </ToolButton>
       </Segment>
       {view.kind === "player" && (

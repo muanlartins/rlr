@@ -9,6 +9,8 @@ import { momentAt, poseAt } from "../replay/sample"
 export type View =
   | { kind: "free" }
   | { kind: "overhead" }
+  /** Straight down on the whole pitch, Blue's goal on the left, with every car's and the ball's trail: the rotations. */
+  | { kind: "tactic" }
   /** Behind a player's car, with their own camera settings. Ball cam follows what they used unless forced. */
   | { kind: "player"; car: number; ballCam: "theirs" | "on" | "off" }
 
@@ -39,6 +41,7 @@ export type Track = (car: Vector3, rotation: Quaternion, ball: Vector3) => { set
 /** Drives the camera for the chosen view. */
 export function Cameras({ view, replay, playback }: { view: View; replay: Replay; playback: Playback }) {
   if (view.kind === "free" || view.kind === "overhead") return <Orbit overhead={view.kind === "overhead"} />
+  if (view.kind === "tactic") return <Tactic />
   const player = replay.cars[view.car]
   const track: Track = (car, rotation, ball) => {
     const moment = momentAt(replay.times, playback.time)
@@ -81,6 +84,29 @@ export function Orbit({ overhead, still }: { overhead: boolean; still?: boolean 
       minDistance={3}
     />
   )
+}
+
+/**
+ * The tactical view: still, straight down, the pitch's length across the screen (Blue's goal on the left), high enough
+ * for the whole pitch and its goals to fit whatever the picture's shape.
+ */
+export function Tactic() {
+  const camera = useThree((state) => state.camera) as PerspectiveCamera
+  const aspect = useThree((state) => state.size.width / state.size.height)
+  useEffect(() => {
+    // Looking down -y with +z to the right of the screen: the camera's up is +x.
+    camera.up.set(1, 0, 0)
+    camera.fov = 40
+    const half = Math.tan(MathUtils.degToRad(camera.fov / 2))
+    // The pitch with its goals is about 121 m long (z) and 82 m wide (x), with a margin round it.
+    const height = Math.max(46 / half, 64 / (half * aspect))
+    camera.position.set(0, height, 0)
+    camera.lookAt(0, 0, 0)
+    camera.updateProjectionMatrix()
+    // The other views take the sky as up.
+    return () => void camera.up.set(0, 1, 0)
+  }, [camera, aspect])
+  return null
 }
 
 /** Behind a car, with its player's camera settings, like the game. */
