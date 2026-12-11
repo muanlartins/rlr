@@ -104,6 +104,16 @@ export const SlidersIcon = () => (
 )
 
 /** The tactical view: the pitch from above with a trail curving across it. */
+/** The Director: a film camera. */
+export const DirectorIcon = () => (
+  <Icon>
+    <rect x="1.5" y="5.5" width="9" height="7" rx="1" />
+    <path d="M10.5 8l4-2v6l-4-2" />
+    <circle cx="4" cy="3.5" r="1.5" />
+    <circle cx="8" cy="3.5" r="1.5" />
+  </Icon>
+)
+
 export const TacticIcon = () => (
   <Icon>
     <rect x="1.5" y="3.5" width="13" height="9" rx="1" />

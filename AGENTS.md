@@ -437,6 +437,14 @@ the game's. Read `README.md` for what it does and the credits.
 - "Tática" (key 8, every mode, `Tactic` in `scene/cameras.tsx`): a still camera over the centre, the pitch lying
   across the screen (Orange on the right), and each car's and the ball's last 4 s as fading ribbons
   (`scene/trails.tsx`), read back from the replay each frame like everything that shows the past.
+- **The Director** (Luan, 2026-12-11: the game's spectator "Director" camera as the default way to watch; `View`
+  `director`, key 7, `scene/director.ts`): touches are found in the replay (the ball's velocity jumping by more than
+  gravity's pull with a car's centre within 3.4 m; checked on two RLCS games: the last touch before 8 of 9 goals was
+  the scorer, the ninth a defender's deflection 0.17 s before), then the cuts are planned once per replay, so
+  scrubbing sees the same: follow the car of the next touch within 2.5 s, else the last toucher; a kickoff's
+  countdown is on whoever takes it; a shot is held 1.8 s (0.8 s when another car touches within 0.5 s), never under
+  0.8 s. Each shot is `Follow` with ball cam on and the Director's own camera (`DIRECTOR_CAMERA`); a new shot is a
+  cut. `window.__diretor` has the touches and shots. The studio still switches to Luan's car once it finds the match.
 
 ## The studio
 

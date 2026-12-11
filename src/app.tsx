@@ -9,7 +9,7 @@ import type { View } from "./scene/cameras"
 import { TEAMS } from "./scene/field"
 import { Scene } from "./scene/scene"
 import { Announcer } from "./ui/announcer"
-import { ArrowIcon, BoardIcon, KeysIcon, ReplayIcon, CircleIcon, ClearIcon, FullScreenIcon, GamesIcon, OrbitIcon, OverheadIcon, PenIcon, StudioIcon, TacticIcon } from "./ui/icons"
+import { ArrowIcon, BoardIcon, DirectorIcon, KeysIcon, ReplayIcon, CircleIcon, ClearIcon, FullScreenIcon, GamesIcon, OrbitIcon, OverheadIcon, PenIcon, StudioIcon, TacticIcon } from "./ui/icons"
 import { PlayFromHere, Segment, ToolButton } from "./ui/toolbar"
 import { PlayPage, type From } from "./play/play"
 import { BoostGauge } from "./ui/boost"
@@ -356,7 +356,7 @@ function Player({
     return playback
   }, [replay, at])
   const tags = useRef<(HTMLElement | null)[]>([])
-  const [view, setView] = useState<View>({ kind: "free" })
+  const [view, setView] = useState<View>({ kind: "director" })
   const [ballCam, setBallCam] = useState<keyof typeof CAMS>("theirs")
   const [tool, setTool] = useState<Tool>()
   const [ink, setInk] = useState(INKS[1])
@@ -433,7 +433,7 @@ function Player({
   const matched = lookup?.status === "found"
   useEffect(() => {
     const own = replay.cars.findIndex((car) => /muanlartins/i.test(car.name))
-    if (matched && own >= 0) setView((current) => (current.kind === "free" ? { kind: "player", car: own, ballCam: "theirs" } : current))
+    if (matched && own >= 0) setView((current) => (current.kind === "free" || current.kind === "director" ? { kind: "player", car: own, ballCam: "theirs" } : current))
   }, [matched, replay])
 
   useEffect(() => {
@@ -449,6 +449,7 @@ function Player({
         ArrowLeft: () => (event.shiftKey ? playback.seek(playback.time - 5) : step(-1)),
         ArrowRight: () => (event.shiftKey ? playback.seek(playback.time + 5) : step(1)),
         "0": () => setView({ kind: "free" }),
+        "7": () => setView({ kind: "director" }),
         "9": () => setView({ kind: "overhead" }),
         "8": () => setView({ kind: "tactic" }),
         p: () => setTool((current) => (current === "pen" ? undefined : "pen")),
@@ -562,6 +563,10 @@ function Player({
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[12px]">
       {picker}
       <Segment>
+        <ToolButton active={view.kind === "director"} onClick={() => setView({ kind: "director" })} hint="Diretor: como o espectador do jogo, atrás de quem vai jogar a bola, cortando entre os jogadores (7)">
+          <DirectorIcon />
+          Diretor
+        </ToolButton>
         <ToolButton active={view.kind === "free"} onClick={() => setView({ kind: "free" })} hint="Câmera livre: arraste para girar, role para dar zoom (0)">
           <OrbitIcon />
           Livre

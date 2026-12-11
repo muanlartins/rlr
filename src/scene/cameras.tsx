@@ -1,12 +1,15 @@
 import { OrbitControls } from "@react-three/drei"
 import { useFrame, useThree } from "@react-three/fiber"
-import { useEffect, useRef, type ComponentRef } from "react"
+import { useEffect, useMemo, useRef, type ComponentRef } from "react"
 import { MathUtils, Quaternion, Vector3, type PerspectiveCamera } from "three"
 import type { Playback } from "../playback"
 import { BALL_CAM, UU, type CameraSettings, type Replay } from "../replay/model"
 import { momentAt, poseAt } from "../replay/sample"
+import { plan, shotAt, touches } from "./director"
 
 export type View =
+  /** The game's spectator Director: behind the car about to play the ball, cutting between players (the default). */
+  | { kind: "director" }
   | { kind: "free" }
   | { kind: "overhead" }
   /** Straight down on the whole pitch, Blue's goal on the left, with every car's and the ball's trail: the rotations. */
@@ -16,6 +19,8 @@ export type View =
 
 /** The game's default camera, for players whose replay doesn't carry theirs. */
 const DEFAULT_CAMERA: CameraSettings = { fov: 110, height: 100, angle: -4, distance: 270, stiffness: 0.5, swivel: 5 }
+/** The Director's own: a little further back and higher than a player's, a narrower view, so the play around the car shows. */
+const DIRECTOR_CAMERA: CameraSettings = { fov: 100, height: 130, angle: -5, distance: 340, stiffness: 0.45, swivel: 4 }
 
 const car = new Vector3()
 const ball = new Vector3()
@@ -36,18 +41,35 @@ export const BALL_CAM_PITCH = [-0.35, 1.0] as const
  * game's default when missing) and whether ball cam is on. Nothing while the
  * car isn't on the pitch.
  */
-export type Track = (car: Vector3, rotation: Quaternion, ball: Vector3) => { settings?: CameraSettings; ballCam: boolean } | undefined
+export type Track = (car: Vector3, rotation: Quaternion, ball: Vector3) => { settings?: CameraSettings; ballCam: boolean; shot?: number } | undefined
 
 /** Drives the camera for the chosen view. */
 export function Cameras({ view, replay, playback }: { view: View; replay: Replay; playback: Playback }) {
   if (view.kind === "free" || view.kind === "overhead") return <Orbit overhead={view.kind === "overhead"} />
   if (view.kind === "tactic") return <Tactic />
+  if (view.kind === "director") return <Director replay={replay} playback={playback} />
   const player = replay.cars[view.car]
   const track: Track = (car, rotation, ball) => {
     const moment = momentAt(replay.times, playback.time)
     if (!poseAt(player, replay.times, moment, car, rotation)) return undefined
     poseAt(replay.ball, replay.times, moment, ball, spin)
     return { settings: player.camera, ballCam: view.ballCam === "theirs" ? (player.flags[moment.frame] & BALL_CAM) !== 0 : view.ballCam === "on" }
+  }
+  return <Follow track={track} />
+}
+
+/** The Director: its planned shots (`director.ts`), each behind its car with ball cam on; a new shot is a cut. */
+function Director({ replay, playback }: { replay: Replay; playback: Playback }) {
+  const shots = useMemo(() => plan(replay), [replay])
+  // For checking from the console or a test: the cuts it planned.
+  useEffect(() => void ((window as unknown as { __diretor?: unknown }).__diretor = { shots, touches: touches(replay), goals: replay.goals, cars: replay.cars.map((car) => car.name) }), [shots, replay])
+  const track: Track = (car, rotation, ball) => {
+    const shot = shotAt(shots, playback.time)
+    if (!shot) return undefined
+    const moment = momentAt(replay.times, playback.time)
+    if (!poseAt(replay.cars[shot.car], replay.times, moment, car, rotation)) return undefined
+    poseAt(replay.ball, replay.times, moment, ball, spin)
+    return { settings: DIRECTOR_CAMERA, ballCam: true, shot: shot.start }
   }
   return <Follow track={track} />
 }
@@ -114,6 +136,8 @@ export function Follow({ track }: { track: Track }) {
   const camera = useThree((state) => state.camera) as PerspectiveCamera
   /** Where the camera looks, as a direction. */
   const aim = useRef(new Vector3())
+  /** The shot followed last frame: another one is a cut. */
+  const lastShot = useRef<number>(undefined)
 
   useFrame((_, delta) => {
     const followed = track(car, rotation, ball)
@@ -134,7 +158,9 @@ export function Follow({ track }: { track: Track }) {
     look.copy(ahead).multiplyScalar(Math.cos(pitch)).addScaledVector(up, Math.sin(pitch))
 
     // A jump (a seek, a try starting again) puts the camera straight behind the car instead of flying there.
-    const jumped = camera.position.distanceTo(car) > 25 || aim.current.lengthSq() === 0
+    const cut = followed.shot !== lastShot.current
+    lastShot.current = followed.shot
+    const jumped = cut || camera.position.distanceTo(car) > 25 || aim.current.lengthSq() === 0
     if (jumped) aim.current.copy(look)
     aim.current.lerp(look, 1 - Math.exp(-settings.swivel * 2 * delta)).normalize()
 
