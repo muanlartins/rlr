@@ -37,6 +37,7 @@ the game's. Read `README.md` for what it does and the credits.
 |---|---|
 | `src/main.tsx` | The pages by the query (`?play`, `?tecnicas`, none for the home), moved between with `history.pushState`, no reload, so files dropped on the home reach Técnicas |
 | `src/app.tsx` | The home (three doors: Replays, Prancheta, Técnicas; a `.replay` or a `jogo-….rlr` dropped anywhere opens in the right one), the player and the board |
+| `src/telao.ts`, `src/ui/games.tsx` | The telão (`?telao=1`): the live's video wall, and its list of the RLCS relay's games |
 | `src/replay/model.ts` | The `Replay` shape: per-frame typed arrays, already in scene space |
 | `src/replay/parse.worker.ts` | subtr-actor in a worker → `Replay` |
 | `src/replay/sample.ts` | Finding the frame for a time, and smoothing between frames |
@@ -418,6 +419,24 @@ the game's. Read `README.md` for what it does and the credits.
   `localStorage`; a hash on load opens it.
 - Loaded models are shared between canvases: scale a group around one, never
   the model itself, or measuring it again on the next mount compounds.
+
+## The telão
+
+- `?telao=1` is the player as the RLCS co-stream's video wall (Luan's site's `public/stream/rlcs.html` shows it in an
+  iframe, about 1500 px wide, clicked through OBS's Interact window): no home or doors, no Prancheta, Estúdio,
+  full screen or "Jogar daqui"; the timeline, scoreboard, cameras and drawing stay, bigger. `&t=` seeks there on
+  the first replay; `&escala=` sets the size (else the window's width over 1150, 1.15–2).
+- The size is CSS `zoom` on the overlays only (scoreboard, bottom controls, the list), never on the canvas or the
+  name tags, which are placed in the page's pixels. Zoom applies a percentage height twice, so a zoomed box's
+  height is given in px (`innerHeight / zoom`).
+- The games come from the relay (`scripts/rlcs/rlcs.mjs` in the site's repository, port 8803): `GET /estado`
+  (series and downloaded replays), `/replays/<id>.replay` (CORS is the relay's). Its base is `&rlcs=`, else the
+  replay URL's origin when it's localhost, else `http://127.0.0.1:8803`. A pick opens in place (no reload) and
+  rewrites `?replay=`, so a reload stays on it.
+- Goal chips are RLR's own `replay.goals` (each to 6 s before and playing), not ballchasing's times.
+- "Tática" (key 8, every mode, `Tactic` in `scene/cameras.tsx`): a still camera over the centre, the pitch lying
+  across the screen (Orange on the right), and each car's and the ball's last 4 s as fading ribbons
+  (`scene/trails.tsx`), read back from the replay each frame like everything that shows the past.
 
 ## The studio
 
