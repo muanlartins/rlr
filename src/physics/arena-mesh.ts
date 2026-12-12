@@ -28,8 +28,8 @@ export interface Mesh {
 const SIDE = 4096
 const BACK = 5120
 const CORNER = 8064
-const HEIGHT = 2044
-const GOAL = { halfWidth: 892.755, height: 642.775, depth: 880 }
+export const HEIGHT = 2044
+export const GOAL = { halfWidth: 892.755, height: 642.775, depth: 880 }
 /** The corners' rounding where they meet the back and side walls, seen from above. */
 const FILLET = 925
 /** The floor ramp's radius: along the side walls and corners, along the back walls, and at the posts. */
@@ -39,12 +39,12 @@ const NARROWS_FROM = 1350
 /** How far into the goal the ramp round the post runs along its side wall before it's gone. */
 const INTO_GOAL = 150
 /** The ceiling ramp's radius. */
-const TOP = 508
+export const TOP = 508
 /** Flat strips across each ramp's curve. */
-const STRIPS = 8
+export const STRIPS = 8
 
 /** A point on the walls' outline at floor level, with the way into the pitch and the floor ramp's radius there. */
-interface Sample {
+export interface Sample {
   x: number
   y: number
   /** The inward normal. */
@@ -142,7 +142,7 @@ const mirrorY = (s: Sample): Sample => ({ ...s, y: -s.y, ny: -s.ny })
 const mirrorX = (s: Sample): Sample => ({ ...s, x: -s.x, nx: -s.nx })
 
 /** Both side strips of the outline, each from post to post, and the whole loop with the mouths. */
-function outline() {
+export function outline() {
   const q = quarter()
   const right = [...q, ...q.map(mirrorY).reverse().slice(1)]
   const left = right.map(mirrorX).reverse()
@@ -153,7 +153,7 @@ function outline() {
 }
 
 /** The floor ramp's profile: `k` strips up from the floor, how far from the wall and how high. */
-function rampAt(radius: number, k: number) {
+export function rampAt(radius: number, k: number) {
   const angle = (k / STRIPS) * (Math.PI / 2)
   return { out: radius * (1 - Math.sin(angle)), up: radius * (1 - Math.cos(angle)) }
 }
@@ -169,8 +169,20 @@ function floorRamps(strips: Sample[][]) {
     )
     ramp.grid(rows)
   }
-  // Round each post: the ramp turns about the post's edge from facing the pitch to facing into the goal, then
-  // narrows to nothing along the goal's side wall.
+  for (const path of postPaths())
+    ramp.grid(Array.from({ length: STRIPS + 1 }, (_, k) => path.map((s) => {
+      const { out, up } = rampAt(s.ramp, k)
+      return ramp.point(s.x + s.nx * out, s.y + s.ny * out, up)
+    })))
+  return ramp.mesh()
+}
+
+/**
+ * Round each post: the ramp turns about the post's edge from facing the pitch to facing into the goal, then narrows
+ * to nothing along the goal's side wall. One path of samples per post.
+ */
+export function postPaths(): Sample[][] {
+  const paths: Sample[][] = []
   for (const sx of [1, -1])
     for (const sy of [1, -1]) {
       const post = { x: sx * GOAL.halfWidth, y: sy * BACK }
@@ -184,13 +196,9 @@ function floorRamps(strips: Sample[][]) {
         return { x: post.x, y: post.y, nx: Math.cos(angle), ny: Math.sin(angle), ramp: RAMP.post }
       })
       const inside = Array.from({ length: 5 }, (_, k) => ({ x: post.x, y: post.y + sy * (INTO_GOAL * (k + 1)) / 5, nx: -sx, ny: 0, ramp: RAMP.post * (1 - (k + 1) / 5) }))
-      const path = [...round, ...inside]
-      ramp.grid(Array.from({ length: STRIPS + 1 }, (_, k) => path.map((s) => {
-        const { out, up } = rampAt(s.ramp, k)
-        return ramp.point(s.x + s.nx * out, s.y + s.ny * out, up)
-      })))
+      paths.push([...round, ...inside])
     }
-  return ramp.mesh()
+  return paths
 }
 
 /** The upright walls between the floor ramp (or the crossbar) and the ceiling ramp; the side walls are RocketSim's planes. */

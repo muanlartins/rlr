@@ -2,7 +2,6 @@ import { useGLTF } from "@react-three/drei"
 import { useFrame } from "@react-three/fiber"
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { AdditiveBlending, Box3, BufferAttribute, BufferGeometry, DoubleSide, Quaternion, Vector3, type Group, type Mesh, type MeshStandardMaterial } from "three"
-import { rampMesh } from "../physics/arena-mesh"
 import { Input } from "../physics/input"
 import { BOOSTING, Sim, TICK_RATE } from "../physics/sim"
 import type { Body, CameraSettings, Replay } from "../replay/model"
@@ -334,7 +333,6 @@ function World({ sim, session, input, options, paused, onHud }: { sim: Sim; sess
 
   return (
     <>
-      <Ramps />
       {pads.map((pad, index) => (
         <PadMarker key={index} ref={(group) => void (padGroups.current[index] = group)} at={[pad.pos.x, pad.pos.z]} big={pad.big} />
       ))}
@@ -433,25 +431,3 @@ function Ghost({ replay, car, session }: { replay: Replay; car: number; session:
   )
 }
 
-/** The floor ramps the physics drives on, which the pitch doesn't draw yet. */
-export function Ramps() {
-  const geometry = useMemo(() => {
-    const mesh = rampMesh()
-    const positions = new Float32Array(mesh.vertices.length)
-    for (let i = 0; i < mesh.vertices.length; i += 3) {
-      positions[i] = mesh.vertices[i] / 100
-      positions[i + 1] = mesh.vertices[i + 2] / 100
-      positions[i + 2] = mesh.vertices[i + 1] / 100
-    }
-    const made = new BufferGeometry()
-    made.setAttribute("position", new BufferAttribute(positions, 3))
-    made.setIndex(new BufferAttribute(new Uint32Array(mesh.indices), 1))
-    made.computeVertexNormals()
-    return made
-  }, [])
-  return (
-    <mesh geometry={geometry} receiveShadow>
-      <meshStandardMaterial color="#1d3a8a" side={DoubleSide} transparent opacity={0.55} />
-    </mesh>
-  )
-}

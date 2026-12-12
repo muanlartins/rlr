@@ -67,11 +67,15 @@ the game's. Read `README.md` for what it does and the credits.
   own axes come out as X ahead, Y up, Z right. Convert once, in the worker.
 - **The pitch is ours, not the stadium model's.** The Champions Field model's
   pitch is not to scale, so `tools/models.mjs` deletes it and `scene/pitch.tsx`
-  draws one from RLBot's measurements (`scene/field.ts`). The wall-floor ramps
-  (about 2.56 m, not circular) are not modelled yet: the corners are sharp.
+  draws one from RLBot's measurements (`scene/field.ts`). Its walls are curved as
+  the game's (Luan, 2026-12-11): `scene/shell.ts` builds them from the physics'
+  own outline and curves (`physics/arena-mesh.ts`: the floor ramps, the corners
+  rounded into the walls, the ceiling ramp, round the posts), so what's drawn is
+  what the ball and cars meet; the floor is the same outline.
 - **Depth** (Luan, 2026-12-11: our walls lacked the game's effects, so the eye lost depth): the identity's lattice
-  (45°, a diamond every 3 m, `lattice()` in `scene/pitch.tsx`) over the floor, faint, and on the walls in Klein claro,
-  strong by the floor and fading towards the ceiling (vertex alpha, UVs in metres so it runs on from panel to panel);
+  (45°, a diamond every 3 m, `lattice()` in `scene/pitch.tsx`) over the floor, faint, bending up the solid floor ramps,
+  and on the glass in Klein claro, strong by the floor and fading towards the ceiling (vertex alpha, UVs in metres
+  along the surface so it runs on round the corners); light along the ramps' top edge;
   a soft shadow where the floor meets the walls; the fog close enough (60–330 m) to dim the far end and the stands.
 - **Placing a car.** The replay gives the centre of mass. The Octane hitbox (the
   Fennec's too) is 1.18 m long, centred 0.14 m ahead of it, and the wheels touch

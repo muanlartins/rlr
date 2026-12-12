@@ -14,7 +14,7 @@ import { Box3, type Group, type Mesh, type MeshStandardMaterial, Quaternion, Vec
 import { keyName, type Bindings } from "../physics/bindings"
 import { Input } from "../physics/input"
 import { Sim, TICK_RATE } from "../physics/sim"
-import { BALL_MODEL, CAMERA, Ramps, SimCar } from "../play/play"
+import { BALL_MODEL, CAMERA, SimCar } from "../play/play"
 import { ControlsSheet } from "../play/controls-sheet"
 import { Cap, Choices, Option, Setting, Switch } from "../ui/choices"
 import { Arena } from "../scene/arena"
@@ -703,7 +703,6 @@ function World({
 
   return (
     <>
-      <Ramps />
       {pads.map((pad, index) => (
         <PadMarker key={index} ref={(group) => void (padGroups.current[index] = group)} at={[pad.pos.x, pad.pos.z]} big={pad.big} />
       ))}
