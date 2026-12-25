@@ -3,8 +3,9 @@ import { useFrame, useThree } from "@react-three/fiber"
 import { useEffect, useMemo, useRef, type ComponentRef } from "react"
 import { MathUtils, Quaternion, Vector3, type PerspectiveCamera } from "three"
 import type { Playback } from "../playback"
-import { BALL_CAM, UU, type CameraSettings, type Replay } from "../replay/model"
+import { BALL_CAM, type CameraSettings, type Replay } from "../replay/model"
 import { momentAt, poseAt } from "../replay/sample"
+import { Chase, type Target } from "./follow"
 import { plan, shotAt, touches } from "./director"
 
 export type View =
@@ -26,14 +27,7 @@ const car = new Vector3()
 const ball = new Vector3()
 const rotation = new Quaternion()
 const spin = new Quaternion()
-const ahead = new Vector3()
-const goal = new Vector3()
-const look = new Vector3()
-const up = new Vector3(0, 1, 0)
-const at = new Vector3()
-const lift = new Vector3()
-/** How far ball cam's orbit tilts down (ball below the car) and up (ball above it), in radians. */
-export const BALL_CAM_PITCH = [-0.35, 1.0] as const
+export { BALL_CAM_PITCH } from "./follow"
 
 /**
  * Where the followed car and the ball are, written into `car`, `rotation`
@@ -41,7 +35,7 @@ export const BALL_CAM_PITCH = [-0.35, 1.0] as const
  * game's default when missing) and whether ball cam is on. Nothing while the
  * car isn't on the pitch.
  */
-export type Track = (car: Vector3, rotation: Quaternion, ball: Vector3) => { settings?: CameraSettings; ballCam: boolean; shot?: number } | undefined
+export type Track = (car: Vector3, rotation: Quaternion, ball: Vector3) => Target | undefined
 
 /** Drives the camera for the chosen view. */
 export function Cameras({ view, replay, playback, covered = 0 }: { view: View; replay: Replay; playback: Playback; covered?: number }) {
@@ -52,8 +46,9 @@ export function Cameras({ view, replay, playback, covered = 0 }: { view: View; r
   const track: Track = (car, rotation, ball) => {
     const moment = momentAt(replay.times, playback.time)
     if (!poseAt(player, replay.times, moment, car, rotation)) return undefined
-    poseAt(replay.ball, replay.times, moment, ball, spin)
-    return { settings: player.camera, ballCam: view.ballCam === "theirs" ? (player.flags[moment.frame] & BALL_CAM) !== 0 : view.ballCam === "on" }
+    const visible = poseAt(replay.ball, replay.times, moment, ball, spin)
+    const ballCam = view.ballCam === "theirs" ? (player.flags[moment.frame] & BALL_CAM) !== 0 : view.ballCam === "on"
+    return { settings: player.camera, ballCam: visible && ballCam, shot: view.car, time: playback.time, seek: playback.jumps }
   }
   return <Follow track={track} covered={covered} />
 }
@@ -68,8 +63,8 @@ function Director({ replay, playback, covered }: { replay: Replay; playback: Pla
     if (!shot) return undefined
     const moment = momentAt(replay.times, playback.time)
     if (!poseAt(replay.cars[shot.car], replay.times, moment, car, rotation)) return undefined
-    poseAt(replay.ball, replay.times, moment, ball, spin)
-    return { settings: DIRECTOR_CAMERA, ballCam: true, shot: shot.start }
+    const visible = poseAt(replay.ball, replay.times, moment, ball, spin)
+    return { settings: DIRECTOR_CAMERA, ballCam: visible, shot: shot.start, time: playback.time, seek: playback.jumps }
   }
   return <Follow track={track} covered={covered} motion="director" />
 }
@@ -132,30 +127,14 @@ export function Tactic() {
 }
 
 /**
- * How a following camera moves. `game` is the player's own camera, as the game's (quick to swing, ball cam's full tilt);
- * `director` is a broadcast's: the orbit turns at most `turn` rad/s, it tilts less with a high ball, and the camera
- * rides a damped spring instead of chasing the car, so a ball passing overhead or a bumpy frame doesn't shake it.
- */
-const MOTION = {
-  game: { pitch: BALL_CAM_PITCH, turn: Infinity, spring: 0 },
-  director: { pitch: [-0.3, 0.6] as const, turn: 2.2, spring: 0.16 },
-}
-
-const springSpeed = new Vector3()
-
-/**
  * Behind a car, with its player's camera settings, like the game. `covered` is how much of the picture's bottom the
  * controls hide (px): the picture's centre is moved up to the middle of what's left, so the car and the ball stay in
  * view above them.
  */
-export function Follow({ track, covered = 0, motion = "game" }: { track: Track; covered?: number; motion?: keyof typeof MOTION }) {
+export function Follow({ track, covered = 0, motion = "game" }: { track: Track; covered?: number; motion?: "director" | "game" }) {
   const camera = useThree((state) => state.camera) as PerspectiveCamera
   const size = useThree((state) => state.size)
-  /** Where the camera looks, as a direction. */
-  const aim = useRef(new Vector3())
-  /** The shot followed last frame: another one is a cut. */
-  const lastShot = useRef<number>(undefined)
-  const { pitch: pitchRange, turn, spring } = MOTION[motion]
+  const chase = useMemo(() => new Chase(), [])
 
   // Leaving, the picture's centre goes back to the middle.
   useEffect(
@@ -181,70 +160,16 @@ export function Follow({ track, covered = 0, motion = "game" }: { track: Track; 
     }
 
     const followed = track(car, rotation, ball)
-    if (!followed) return
+    if (!followed) return chase.reset()
     const settings = followed.settings ?? DEFAULT_CAMERA
-    const { ballCam } = followed
-
-    // The camera orbits the car, as the game's does: car cam along the car's heading, level; ball cam along the
-    // line from the car to the ball, rising and falling with it (within the motion's pitch), so the car always stays
-    // between the camera and the ball, a little below the middle of the picture. The orbit turns at the swivel speed.
-    if (ballCam) ahead.subVectors(ball, car)
-    else ahead.set(1, 0, 0).applyQuaternion(rotation)
-    const rise = ballCam ? Math.atan2(ahead.y, Math.hypot(ahead.x, ahead.z)) : 0
-    ahead.y = 0
-    if (ahead.lengthSq() < 1e-6) ahead.set(0, 0, 1)
-    ahead.normalize()
-    const pitch = MathUtils.clamp(rise, pitchRange[0], pitchRange[1])
-    look.copy(ahead).multiplyScalar(Math.cos(pitch)).addScaledVector(up, Math.sin(pitch))
-
-    // A jump (a seek, a try starting again, the director's cut) puts the camera straight behind the car instead of
-    // flying there.
-    const cut = followed.shot !== lastShot.current
-    lastShot.current = followed.shot
-    const jumped = cut || camera.position.distanceTo(car) > 25 || aim.current.lengthSq() === 0
-    if (jumped) {
-      aim.current.copy(look)
-      springSpeed.set(0, 0, 0)
-    } else {
-      const angle = aim.current.angleTo(look)
-      if (angle > 1e-5) {
-        const step = Math.min(angle * (1 - Math.exp(-settings.swivel * 2 * delta)), turn * delta)
-        aim.current.lerp(look, step / angle).normalize()
-      }
-    }
-
-    // The orbit's own up: square to where it looks, on the side of the sky.
-    lift.copy(up).addScaledVector(aim.current, -aim.current.dot(up)).normalize()
-    goal.copy(car).addScaledVector(aim.current, -settings.distance * UU).addScaledVector(lift, settings.height * UU)
-    goal.y = Math.max(goal.y, 0.3)
-    if (jumped) camera.position.copy(goal)
-    else if (spring > 0) smoothDamp(camera.position, goal, springSpeed, spring, delta)
-    else camera.position.lerp(goal, 1 - Math.exp(-(4 + settings.stiffness * 20) * delta))
-    // It looks along the orbit, tilted by the preset's angle.
-    const tilt = MathUtils.degToRad(settings.angle)
-    at.copy(aim.current).multiplyScalar(Math.cos(tilt)).addScaledVector(lift, Math.sin(tilt)).add(camera.position)
-    camera.lookAt(at)
     // The game's field of view is horizontal; three's is vertical (over the taller frame when the centre is moved up).
     const fov = MathUtils.radToDeg(2 * Math.atan(Math.tan(MathUtils.degToRad(settings.fov) / 2) / camera.aspect))
     if (Math.abs(camera.fov - fov) > 0.01) {
       camera.fov = fov
       camera.updateProjectionMatrix()
     }
+    chase.place(camera, car, rotation, ball, followed, settings, motion, delta)
   })
 
   return null
-}
-
-const springStep = new Vector3()
-const springTemp = new Vector3()
-
-/** A critically damped spring towards `target`, settling in about `time` seconds (Game Programming Gems 4's SmoothDamp). */
-function smoothDamp(current: Vector3, target: Vector3, speed: Vector3, time: number, delta: number) {
-  const omega = 2 / time
-  const x = omega * delta
-  const decay = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x)
-  springStep.subVectors(current, target)
-  springTemp.copy(speed).addScaledVector(springStep, omega).multiplyScalar(delta)
-  speed.addScaledVector(springTemp, -omega).multiplyScalar(decay)
-  current.copy(target).add(springStep.add(springTemp).multiplyScalar(decay))
 }
