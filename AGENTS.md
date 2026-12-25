@@ -80,6 +80,19 @@ the game's. Read `README.md` for what it does and the credits.
 - **The lower stands** (`scene/stands.tsx`) fill the gap between the glass and the stadium model. The seats,
   fascia and floodlights use two draws. The floor has a tiled grass bump map and pad sockets at the standard
   positions. The shell faces inwards so it never hides the car from a camera just outside it.
+- **Touches as drawn** (Luan, 2026-12-25: "parece que o carro atingiu a bola mas não atingiu"). A replay's ball and
+  car snapshots aren't taken at one moment, so at a touch the ball often left with the car's hitbox 10–80 cm away
+  (median 6 and 21 cm on two replays). `replay/contact.ts` (`meetAtTouches`, after `smoothReplay`) finds each touch,
+  the frame where RocketSim's hitbox (`HITBOX`: 1.205 × 0.387 × 0.867 m, 14 cm ahead and 21 cm above the centre of
+  mass) is nearest the ball, and bends the drawn ball onto it there (a Gaussian, ~0.2 s each side): median gap 0 after.
+  The touches are kept as `replay.contacts`; `scene/touches.tsx` draws an impact on each (a ring and a flash, 0.4 s)
+  and, with H or the "Hitbox" button (`rlr:hitbox`), each car's hitbox, lit at its touches. The model is narrower than
+  the hitbox (0.61 against 0.87 m): the box shows what the ball really meets.
+- **The Director glides** (Luan, 2026-12-25: the cuts at the touches were too abrupt): each shot has its own camera rig
+  (`Follow`'s `leaving`), and a new shot eases from the last car's rig over 0.5–1 s by how far apart the cars are
+  (`glide` in `director.ts`); shots last 1.4 s at least and cut 1.1 s before another car's touch so the glide lands
+  first. `slerpQuaternions` copies its first argument into the target before reading the second: never pass the
+  target as the second.
 - **The finish** (2026-12-25, after Luan saw speedflipple.com: "quero que o RLR seja bonito assim"): the picture is
   drawn in HDR and finished by `scene/look.tsx` (N8AO contact shadows, bloom on whatever goes past white, ACES tone
   mapping, a faint vignette); `?leve` turns it off. To make something shine, give it a colour past white with

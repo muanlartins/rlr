@@ -365,6 +365,21 @@ function Player({
   const [range, setRange] = useState<[number, number]>()
   const [loop, setLoop] = useState(false)
   const [volume, setVolume] = useState(0.25)
+  // The cars' real hitboxes (H), remembered across visits.
+  const [hitbox, setHitbox] = useState(() => {
+    try {
+      return localStorage.getItem("rlr:hitbox") === "on"
+    } catch {
+      return false
+    }
+  })
+  useEffect(() => {
+    try {
+      localStorage.setItem("rlr:hitbox", hitbox ? "on" : "off")
+    } catch {
+      // Remembered for this visit only.
+    }
+  }, [hitbox])
   const [studio, setStudio] = useState(() => {
     try {
       return localStorage.getItem("rlr:studio") === "open"
@@ -468,6 +483,7 @@ function Player({
         a: () => setTool((current) => (current === "arrow" ? undefined : "arrow")),
         c: () => setTool((current) => (current === "circle" ? undefined : "circle")),
         x: () => setStrokes([]),
+        h: () => setHitbox((on) => !on),
         Escape: () => setTool(undefined),
         j: () => {
           if (view.kind !== "player") return
@@ -498,7 +514,7 @@ function Player({
   )
   const picture = (
     <>
-      <Scene replay={replay} playback={playback} view={view} tags={tags} covered={covered} />
+      <Scene replay={replay} playback={playback} view={view} tags={tags} covered={covered} hitbox={hitbox} />
       {replay.cars.map((car, index) => (
         <span
           key={car.id}
@@ -590,6 +606,11 @@ function Player({
         <ToolButton active={view.kind === "tactic"} onClick={() => setView({ kind: "tactic" })} hint="Tática: o campo inteiro de cima, com o rastro de cada carro e da bola (8)">
           <TacticIcon />
           Tática
+        </ToolButton>
+      </Segment>
+      <Segment>
+        <ToolButton active={hitbox} onClick={() => setHitbox(!hitbox)} hint="Hitbox: a caixa de verdade de cada carro, a que toca a bola; acende no toque (H)">
+          Hitbox
         </ToolButton>
       </Segment>
       {view.kind === "player" && (

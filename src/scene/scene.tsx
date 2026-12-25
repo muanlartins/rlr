@@ -11,6 +11,7 @@ import { plan, shotAt } from "./director"
 import { Car } from "./car"
 import { NameTags } from "./name-tags"
 import { Pads } from "./pads"
+import { Impacts } from "./touches"
 import { Trails } from "./trails"
 
 const ignored = new Quaternion()
@@ -22,6 +23,7 @@ export function Scene({
   view,
   tags,
   covered = 0,
+  hitbox = false,
 }: {
   replay: Replay
   playback: Playback
@@ -29,6 +31,8 @@ export function Scene({
   tags: RefObject<(HTMLElement | null)[]>
   /** How much of the picture's bottom the controls cover (px). */
   covered?: number
+  /** Draw each car's real hitbox. */
+  hitbox?: boolean
 }) {
   return (
     <Arena>
@@ -36,9 +40,10 @@ export function Scene({
       <Suspense fallback={null}>
         <Pads replay={replay} playback={playback} />
         <Ball replay={replay} playback={playback} />
-        {replay.cars.map((car) => (
-          <Car key={car.id} car={car} replay={replay} playback={playback} />
+        {replay.cars.map((car, index) => (
+          <Car key={car.id} car={car} index={index} replay={replay} playback={playback} hitbox={hitbox} />
         ))}
+        <Impacts replay={replay} playback={playback} />
       </Suspense>
       {view.kind === "tactic" && <Trails replay={replay} playback={playback} />}
       <Cameras view={view} replay={replay} playback={playback} covered={covered} />

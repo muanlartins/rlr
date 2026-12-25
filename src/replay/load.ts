@@ -1,4 +1,5 @@
 import type { Replay } from "./model"
+import { meetAtTouches } from "./contact"
 import { smoothReplay } from "./smooth"
 
 /** Parses a .replay file in a worker. */
@@ -9,6 +10,7 @@ export function loadReplay(bytes: ArrayBuffer, name: string): Promise<Replay> {
       const { replay } = event.data
       if (replay) {
         smoothReplay(replay)
+        meetAtTouches(replay)
         resolve(replay)
       }
       else reject(new Error(event.data.error))
