@@ -9,6 +9,7 @@ import { Ball } from "./ball"
 import { Cameras, type View } from "./cameras"
 import { plan, shotAt } from "./director"
 import { Car } from "./car"
+import { CarTrails, Demos, GoalExplosions, Sparks } from "./effects"
 import { NameTags } from "./name-tags"
 import { Pads } from "./pads"
 import { Impacts } from "./touches"
@@ -43,7 +44,11 @@ export function Scene({
         {replay.cars.map((car, index) => (
           <Car key={car.id} car={car} index={index} replay={replay} playback={playback} hitbox={hitbox} />
         ))}
+        <CarTrails replay={replay} playback={playback} />
         <Impacts replay={replay} playback={playback} />
+        <Demos replay={replay} playback={playback} />
+        <GoalExplosions replay={replay} playback={playback} />
+        <Sparks replay={replay} playback={playback} />
       </Suspense>
       {view.kind === "tactic" && <Trails replay={replay} playback={playback} />}
       <Cameras view={view} replay={replay} playback={playback} covered={covered} />

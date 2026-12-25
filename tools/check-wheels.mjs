@@ -13,7 +13,6 @@ for (const body of ["octane", "fennec"]) {
   const bytes = await readFile(new URL(`../public/models/${body}.glb`, import.meta.url))
   const { scene } = await loader.parseAsync(new Uint8Array(bytes).buffer, "")
   const model = new Group()
-  model.scale.setScalar(1.18 / new Box3().setFromObject(scene).getSize(new Vector3()).x)
   model.add(scene)
   const bounds = new Box3().setFromObject(model, true)
   const wheels = mountWheels(model)
@@ -23,7 +22,7 @@ for (const body of ["octane", "fennec"]) {
   const mounted = new Box3().setFromObject(model, true)
   assert.ok(mounted.min.distanceTo(bounds.min) < 1e-5 && mounted.max.distanceTo(bounds.max) < 1e-5)
   for (const wheel of wheels) {
-    assert.ok(wheel.radius > 0.1 && wheel.radius < 0.13)
+    assert.ok(wheel.radius > 0.15 && wheel.radius < 0.18)
     const centre = wheel.spin.getWorldPosition(new Vector3())
     assert.equal(centre.x > 0, wheel.front)
     turnWheels(wheels, Math.PI * wheel.radius / 2, 1)

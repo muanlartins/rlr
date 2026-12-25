@@ -60,7 +60,7 @@ export function Cameras({ view, replay, playback, covered = 0 }: { view: View; r
     const ballCam = view.ballCam === "theirs" ? (player.flags[moment.frame] & BALL_CAM) !== 0 : view.ballCam === "on"
     return { settings: player.camera, ballCam: visible && ballCam, shot: view.car, time: playback.time, seek: playback.jumps }
   }
-  return <Follow track={track} covered={covered} />
+  return <Follow track={track} covered={covered} replay={replay} playback={playback} />
 }
 
 /**
@@ -89,7 +89,7 @@ function Director({ replay, playback, covered }: { replay: Replay; playback: Pla
     const target = behind(index - 1, car, rotation, ball)
     return target && { target, weight }
   }
-  return <Follow track={track} leaving={leaving} covered={covered} motion="director" />
+  return <Follow track={track} leaving={leaving} covered={covered} motion="director" replay={replay} playback={playback} />
 }
 
 /**
@@ -154,7 +154,7 @@ export function Tactic() {
  * controls hide (px): the picture's centre is moved up to the middle of what's left, so the car and the ball stay in
  * view above them.
  */
-export function Follow({ track, leaving, covered = 0, motion = "game" }: { track: Track; leaving?: Leaving; covered?: number; motion?: "director" | "game" }) {
+export function Follow({ track, leaving, covered = 0, motion = "game", replay, playback }: { track: Track; leaving?: Leaving; covered?: number; motion?: "director" | "game"; replay?: Replay; playback?: Playback }) {
   const camera = useThree((state) => state.camera) as PerspectiveCamera
   const size = useThree((state) => state.size)
   // One smoothed rig per shot, so the one being left keeps moving with its car while the camera glides away from it.
@@ -212,9 +212,52 @@ export function Follow({ track, leaving, covered = 0, motion = "game" }: { track
       camera.quaternion.copy(arrived.copy(camera.quaternion)).slerpQuaternions(ghost.quaternion, arrived, eased)
       camera.updateMatrixWorld()
     }
+    if (replay && playback) applyShake(camera, replay, playback.time)
     // Only the rigs in use stay.
     for (const shot of chases.keys()) if (shot !== followed.shot && shot !== left?.target.shot) chases.delete(shot)
   })
 
   return null
+}
+
+const right = new Vector3()
+const up = new Vector3()
+
+/**
+ * A little camera shake like the game's when the ball is struck, a car is demolished or a goal goes in. Evaluated
+ * from the playhead, so a paused or stepped frame doesn't jitter.
+ */
+function shakeAt(replay: Replay, time: number) {
+  let amplitude = 0
+  for (const contact of replay.contacts ?? []) {
+    const age = time - contact.time
+    if (age < 0 || age >= 0.24) continue
+    const frame = Math.max(0, Math.min(replay.times.length - 1, momentAt(replay.times, contact.time).frame))
+    const v = replay.ball.vel
+    const speed = Math.hypot(v[frame * 3], v[frame * 3 + 1], v[frame * 3 + 2])
+    const strength = Math.min(1, speed / 28)
+    amplitude = Math.max(amplitude, (0.012 + 0.032 * strength) * Math.pow(1 - age / 0.24, 2))
+  }
+  for (const goal of replay.goals) {
+    const age = time - goal.time
+    if (age < 0 || age >= 0.8) continue
+    amplitude = Math.max(amplitude, 0.08 * Math.pow(1 - age / 0.8, 2))
+  }
+  for (const demo of replay.demos) {
+    const age = time - demo.time
+    if (age < 0 || age >= 0.55) continue
+    amplitude = Math.max(amplitude, 0.055 * Math.pow(1 - age / 0.55, 2))
+  }
+  return amplitude
+}
+
+function applyShake(camera: PerspectiveCamera, replay: Replay, time: number) {
+  const amplitude = shakeAt(replay, time)
+  if (amplitude <= 0) return
+  right.setFromMatrixColumn(camera.matrixWorld, 0)
+  up.setFromMatrixColumn(camera.matrixWorld, 1)
+  const x = Math.sin(time * 137.1) * Math.cos(time * 71.3 + 1.2)
+  const y = Math.sin(time * 173.9 + 0.7) * Math.cos(time * 97.1)
+  camera.position.addScaledVector(right, x * amplitude).addScaledVector(up, y * amplitude * 0.75)
+  camera.updateMatrixWorld()
 }

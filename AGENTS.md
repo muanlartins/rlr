@@ -22,8 +22,9 @@ the game's. Read `README.md` for what it does and the credits.
 - Never commit someone else's replays. `samples/` is for local testing and is
   ignored. The dev server serves it from the project root, so
   `./run.sh samples/<file>` (or `?replay=samples/<file>`) opens one directly.
-- Model sources are re-downloadable and ignored (`assets-src/`); the built models
-  in `public/models` are committed. Credit any new model in the README.
+- Model sources are built from the installed Rocket League game files (`pnpm extract`,
+  see `tools/rl/`) into the ignored `assets-src/`; the built models in `public/models`
+  are committed. Credit the sources in the README.
 - Every new feature released here also goes on the channel's roadmap page,
   muanlartins.com.br/canal/roadmap: an entry tagged `rlr` at the top of `SHIPPED`
   in `content/changelog.ts` of the site's repository (`~/repos/muanlartins`),
@@ -42,7 +43,7 @@ the game's. Read `README.md` for what it does and the credits.
 | `src/replay/parse.worker.ts` | subtr-actor in a worker → `Replay` |
 | `src/replay/sample.ts` | Finding the frame for a time, and smoothing between frames |
 | `src/playback.ts` | The playhead (time, playing, speed); the scene reads it every frame without React |
-| `src/scene/*` | The arena (`arena.tsx`: lights, stadium, pitch), cars, ball, boost pads, cameras, name tags; shared by the player and the board |
+| `src/scene/*` | The arena (`arena.tsx`: lights, sun shadow, sky; `stadium.tsx` repainted backdrop; `pitch.tsx`/`stands.tsx`/`shell.ts` drawn HD pitch, stands and walls), cars, ball, boost, effects (`effects.tsx`), cameras (`cameras.tsx`, `follow.ts`, `director.ts`), name tags; shared by the player and the board |
 | `src/ui/*` | Timeline (with the toolbar under it), scoreboard (its players are also the camera switch), announcer, drawing, icons, buttons |
 | `src/studio/*` | The studio: the stream's recording in step with the replay, marks, OBS |
 | `src/board/*` | The tactics board: its model (pieces, pads, marks, the link format), the page, and what goes on the pitch |
@@ -56,7 +57,8 @@ the game's. Read `README.md` for what it does and the credits.
 | `tools/techniques/*` | `pnpm techniques`: the search behind the recipes, on the page's own wasm in Node (see "The techniques") |
 | `tools/teclas/*` | The Windows key recorder for "Do jogo" (`rlr-teclas.ps1`, run by `rlr-teclas.bat`) and `check.ts`, the line-up and fit checked on made-up data (`node_modules/.bin/jiti tools/teclas/check.ts`) |
 | `physics/` | `build.sh` builds RocketSim and `rlr_sim.cpp` (its C interface) into `src/physics/rocketsim.{mjs,wasm}` |
-| `tools/models.mjs` | `pnpm models`: builds `public/models` from the sources |
+| `tools/models.mjs` | `pnpm models`: compresses `assets-src/{octane,fennec,ball}.glb` and extra textures into `public/models`; the stadium is rebuilt only from `assets-src/champions_field.glb` when present |
+| `tools/rl/*` | `pnpm extract`: builds `assets-src/` from Rocket League's own `.upk` packages with UE Viewer: `rlupk.py` reads the encrypted headers, actor placements and material overrides, `patch_upk.py` adapts the chunk table for UE Viewer, `compose.py` assembles the cars, ball and boost cloud/masks (and with `--stadium` the reference Champions Field), `tex.mjs` shrinks textures |
 
 ## Conventions that bite
 
@@ -99,6 +101,24 @@ the game's. Read `README.md` for what it does and the credits.
   (`glide` in `director.ts`); shots last 1.4 s at least and cut 1.1 s before another car's touch so the glide lands
   first. `slerpQuaternions` copies its first argument into the target before reading the second: never pass the
   target as the second.
+- **The arena is drawn, the models are the game's** (2026-12-25): the first pass mounted the game's own Champions
+  Field (`CHN_Stadium_Field`, `_OOB`, `_Cage` composed by `compose.build_stadium`), but under our night lighting and
+  repaint it read cluttered, so `scene/arena.tsx` is back to the drawn `Pitch`/`Stands`/`shell` plus the repainted
+  Champions Field backdrop (`public/models/stadium.glb`, built from `assets-src/champions_field.glb` when present),
+  with the HD turf and sun shadow above. `tools/rl/extract.py --stadium` still exports the game stadium packages to
+  `assets-src/stadium-game.glb` for reference, but `pnpm models` does not ship it. The cars, wheels, ball and boost
+  cloud are the game's own assets (see the Cars/Paint/Wheels bullets); physics walls stay the RLBot-measured
+  `physics/arena-mesh.ts`.
+- **Effects and camera feel** (2026-12-25, Luan: the replay camera and ball should look like the game's): `scene/ball.tsx`
+  draws a camera-facing speed ribbon built from the replay's past positions (read back per frame, like the trail goals),
+  a supersonic halo, a floor ring and soft blob shadow under the ball, and casts the ball's own shadow; `scene/effects.tsx`
+  adds `Sparks` (one points cloud: touches, demolitions and goals), `Demos` and `GoalExplosions` (additive fresnel blasts
+  and floor shockwave rings at the victim's last place / goal point) and `CarTrails` (team-coloured supersonic ribbons).
+  Everything is evaluated from `playback.time` with hashed randomness, so pause, stepping and scrubbing show the same.
+  `Follow` shakes the camera briefly on recent `replay.contacts`, `replay.goals` and `replay.demos` (amplitude decays
+  from the playhead, offset in camera right/up, no state carried between frames). Keep the blasts and trails restrained:
+  a demo blast scaled for the victim's screen distance filled half the picture when the camera was close, so the spheres
+  are ~1.5–3 m and the ribbons only a few tenths of a metre wide.
 - **The finish** (2026-12-25, after Luan saw speedflipple.com: "quero que o RLR seja bonito assim"): the picture is
   drawn in HDR and finished by `scene/look.tsx` (N8AO contact shadows, bloom on whatever goes past white, ACES tone
   mapping, a faint vignette); `?leve` turns it off. To make something shine, give it a colour past white with
@@ -106,15 +126,26 @@ the game's. Read `README.md` for what it does and the credits.
   a grain in world space (`scene/detail.ts`: the stadium, the ramps, the floor's turf, whose mown stripes catch the
   light by which way you look along the pitch); the night over it is `scene/sky.tsx`. Neutral tone mapping was tried
   and dropped: it showed the boost pads' true orange, read as the orange team's.
-- **Placing a car.** The replay gives the centre of mass. The Octane hitbox (the
-  Fennec's too) is 1.18 m long, centred 0.14 m ahead of it, and the wheels touch
-  the floor 0.17 m below it (`scene/car.tsx`). Every body without its own model
-  shows as an Octane; `BODIES` in the worker maps product ids (23 Octane, 4284
-  Fennec). Jako also made a Dominus, CC BY, if another body is wanted.
-- **Wheels** are separate nodes named `… - FR (Octane)` etc. in Jako's models. GLTFLoader replaces spaces
-  with underscores. `scene/wheels.ts` measures each wheel, hangs it from the car's axes and rolls it by signed
-  travel. Keep them separate when optimising (no `join`/`flatten`/`instance` on cars). The two jets and sparks
-  in `scene/exhaust.tsx` share one instanced draw per boosting car, sampled on replay or simulation time.
+- **Cars are the game's own meshes at the game's scale** (`Body_Octane_SF.upk`
+  for the Octane, `body_feline_SF.upk` for the Fennec, metres already: they are
+  not shrunk to the hitbox length). The replay gives the centre of mass; the
+  Octane hitbox (the Fennec's too) is 1.18 m long, centred 0.14 m ahead of it,
+  and the wheels touch the floor 0.17 m below it, so `scene/car.tsx` centres the
+  model's bounding box on the hitbox centre and rests its wheels at -0.17 m.
+  Every body without its own model shows as an Octane; `BODIES` in the worker
+  maps product ids (23 Octane, 4284 Fennec).
+- **Paint** uses the game's greyscale body diffuse and paint mask (`octane_mask.webp`,
+  `fennec_mask.webp`): red takes the primary team colour, blue the secondary,
+  yellow reads as a light; `car.tsx` mixes them in `onBeforeCompile`. Chassis
+  parts glow through their RGB mask texture.
+- **Wheels** are the game's stock OEM wheels (`WHEEL_Star_SM` from `Startup.upk`),
+  separate nodes named `Wheel - FL (Octane)` etc. GLTFLoader replaces spaces
+  with underscores. `scene/wheels.ts` measures each wheel, hangs it from the
+  car's axes and rolls it by signed travel. Keep them separate when optimising
+  (no `join`/`flatten`/`instance` on cars). The two jets and sparks in
+  `scene/exhaust.tsx` share one instanced draw per boosting car, sampled on
+  replay or simulation time, with the game's cloud noise texture and outlets
+  measured from the game's boost meshes.
 - **Frames are ~30 a second** and uneven (33–59 ms). What's drawn is smoothed
   (`replay/smooth.ts`, at load): a rigid body's recorded position and velocity
   don't agree (network snapshots), and a Hermite curve through the positions with
@@ -153,13 +184,12 @@ the game's. Read `README.md` for what it does and the credits.
 - RocketSim (MIT, pinned by commit in `physics/build.sh`) is built with Emscripten; the built `.mjs` and
   `.wasm` are committed, since the site's build has no Emscripten. Rebuild after changing `rlr_sim.cpp`:
   `source ~/.local/share/emsdk/emsdk_env.sh && physics/build.sh`.
-- Its arena meshes normally come dumped from the game; those are Psyonix's and can't be published, so
-  `arena-mesh.ts` draws ours: RLBot's measurements, with the curves fitted by circles to the community's
-  arena model in rl_ball_sym (measured, not copied): rounded corners (925 uu), the floor ramp (256 uu at
-  the sides and corners, 160 along the back walls, narrowing to 96 and wrapping round each post into the
-  goal), the ceiling ramp (508 uu) and the goals. Its floor line is within ~11 uu of that model's. RocketSim
-  adds the floor, ceiling and side walls as planes itself. Meshes go to RocketSim in Bullet's units
-  (uu / 50); everything else is uu.
+- RocketSim's arena collision mesh is `arena-mesh.ts`: RLBot's measurements, with the curves fitted by
+  circles to the community's arena model in rl_ball_sym (measured, not copied): rounded corners (925 uu),
+  the floor ramp (256 uu at the sides and corners, 160 along the back walls, narrowing to 96 and wrapping
+  round each post into the goal), the ceiling ramp (508 uu) and the goals. Its floor line is within ~11 uu
+  of that model's. RocketSim adds the floor, ceiling and side walls as planes itself. Meshes go to RocketSim
+  in Bullet's units (uu / 50); everything else is uu. (The *drawn* arena is our HD pitch and walls plus the repainted backdrop; the collision mesh stays this measured one.)
 - The wasm speaks the game's units (uu, Z up); `sim.ts` turns them into scene space like the worker does,
   and a body's rotation matrix into a quaternion with the car's own X ahead, Y up, Z right.
 - It ticks at 120 a second off the frame clock (at most 12 ticks a frame); drawing interpolates between
@@ -544,7 +574,9 @@ the game's. Read `README.md` for what it does and the credits.
 
 ## Checking a change
 
-`pnpm exec tsc` and `pnpm build`. To check the wheel assemblies, camera and walls run `node tools/check-wheels.mjs`,
-`node_modules/.bin/jiti tools/check-camera.ts` and `node_modules/.bin/jiti tools/check-shell.ts`.
-For pictures, a headless browser renders the
+`pnpm exec tsc` and `pnpm build`. To rebuild models from the installed game:
+`pnpm extract` (needs UE Viewer's `umodel_64.exe` in `tools/_umodel/win32/`, see
+`tools/rl/extract.py`; `--stadium` also exports the reference game stadium), then `pnpm models`. To check the wheel assemblies, camera
+and walls run `node tools/check-wheels.mjs`, `node_modules/.bin/jiti tools/check-camera.ts`
+and `node_modules/.bin/jiti tools/check-shell.ts`. For pictures, a headless browser renders the
 WebGL only with `--use-angle=swiftshader --enable-unsafe-swiftshader`.
