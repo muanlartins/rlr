@@ -72,6 +72,7 @@ export class Attempt {
   phase: Phase = "ready"
   /** Ticks since the start of the run. */
   tick = 0
+  steer = 0
   /** Your keys on each tick of the try, from the first press. */
   keys: Set<Key>[] = []
   arrival?: Arrival
@@ -135,6 +136,7 @@ export class Attempt {
     this.sim.settle()
     this.phase = this.watching ? "running" : "ready"
     this.tick = 0
+    this.steer = 0
     this.keys = []
     this.before = Infinity
     this.jumped = this.landed = false
@@ -182,6 +184,7 @@ export class Attempt {
     }
     const controls = controlsFor(down)
     if (!this.watching && !down.has("left") && !down.has("right") && !this.yours("left")) this.aim(controls)
+    this.steer = controls.steer
     this.sim.controls(0, controls)
     this.sim.step()
     this.tick++
