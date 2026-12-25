@@ -1,14 +1,16 @@
 import { useGLTF } from "@react-three/drei"
 import { useFrame } from "@react-three/fiber"
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { AdditiveBlending, Box3, BufferAttribute, BufferGeometry, DoubleSide, Quaternion, Vector3, type Group, type Mesh, type MeshStandardMaterial } from "three"
+import { Box3, BufferAttribute, BufferGeometry, DoubleSide, Quaternion, Vector3, type Group, type Mesh, type MeshStandardMaterial } from "three"
 import { Input } from "../physics/input"
-import { BOOSTING, Sim, TICK_RATE } from "../physics/sim"
+import { BOOSTING, DEMOLISHED, Sim, TICK_RATE } from "../physics/sim"
 import type { Body, CameraSettings, Replay } from "../replay/model"
 import { momentAt, poseAt } from "../replay/sample"
 import { Arena } from "../scene/arena"
 import { Follow, type Track } from "../scene/cameras"
-import { useCarModel } from "../scene/car"
+import { Exhaust, fire, type ExhaustMesh } from "../scene/exhaust"
+import { forwardSpeed, turnWheels } from "../scene/wheels"
+import { useCarModel, useReplayWheels } from "../scene/car"
 import { BALL_RADIUS, TEAMS } from "../scene/field"
 import { PadMarker, showPad } from "../scene/pads"
 import { BoostGauge } from "../ui/boost"
@@ -21,7 +23,6 @@ export type { From } from "./session"
 export const BALL_MODEL = `${import.meta.env.BASE_URL}models/ball.glb`
 /** Never more than this many ticks in one frame, so a stalled tab doesn't race to catch up. */
 const MAX_TICKS = 12
-const WHEEL_RADIUS = 0.17
 /** Luan's camera, from his replays, for free play and players whose replay doesn't carry theirs. */
 export const CAMERA: CameraSettings = { fov: 110, height: 100, angle: -3, distance: 270, stiffness: 0.35, swivel: 4.7 }
 const SPEEDS = [1, 0.75, 0.5, 0.25]
@@ -324,6 +325,10 @@ function World({ sim, session, input, options, paused, onHud }: { sim: Sim; sess
     }
   })
 
+  const steerAt = (index: number) => {
+    if (!from || (index === mine && session.phase !== "runup" && session.phase !== "ready")) return clock.current.steer
+    return from.replay.cars[index].steer[momentAt(from.replay.times, session.replayTime).frame]
+  }
   const alphaOf = () => (session.still ? 1 : clock.current.owed)
   const track: Track = (at, rotation, ball) => {
     sim.car(mine, alphaOf(), at, rotation)
@@ -337,7 +342,7 @@ function World({ sim, session, input, options, paused, onHud }: { sim: Sim; sess
         <PadMarker key={index} ref={(group) => void (padGroups.current[index] = group)} at={[pad.pos.x, pad.pos.z]} big={pad.big} />
       ))}
       {cars.map((car, index) => (
-        <SimCar key={index} sim={sim} index={index} body={car.body} team={car.team} steer={() => (index === mine ? clock.current.steer : 0)} alpha={alphaOf} />
+        <SimCar key={index} sim={sim} index={index} body={car.body} team={car.team} steer={() => steerAt(index)} alpha={alphaOf} />
       ))}
       {from && options.ghost && <Ghost replay={from.replay} car={from.car} session={session} />}
       <group ref={ballRoot}>
@@ -350,50 +355,35 @@ function World({ sim, session, input, options, paused, onHud }: { sim: Sim; sess
   )
 }
 
-const forward = new Vector3()
-
 /** A car as the physics has it: its model in its team's paint, wheels turning, the flame while it boosts. */
 export function SimCar({ sim, index, body, team, steer, alpha }: { sim: Sim; index: number; body: Body; team: 0 | 1; steer: () => number; alpha: () => number }) {
   const { model, wheels } = useCarModel(body, team)
   const root = useRef<Group>(null)
-  const flame = useRef<Group>(null)
-  const roll = useRef(0)
+  const exhaust = useRef<ExhaustMesh>(null)
+  const travel = useRef({ metres: 0, time: 0 })
   const speed = useMemo(() => new Vector3(), [])
 
-  useFrame((_, delta) => {
+  useFrame(() => {
     const group = root.current
     if (!group) return
-    sim.car(index, alpha(), group.position, group.quaternion)
-    // A car off the pitch is parked outside the walls; don't draw it there.
-    group.visible = Math.abs(group.position.x) < 50 && Math.abs(group.position.z) < 57
-    if (flame.current) {
-      flame.current.visible = (sim.carFlags(index) & BOOSTING) !== 0
-      flame.current.scale.y = 0.85 + Math.random() * 0.3
-    }
-    forward.set(1, 0, 0).applyQuaternion(group.quaternion)
+    const fraction = alpha()
+    sim.car(index, fraction, group.position, group.quaternion)
+    const flags = sim.carFlags(index)
+    group.visible = !(flags & DEMOLISHED) && Math.abs(group.position.x) < 50 && Math.abs(group.position.z) < 61
+    const time = (sim.tick + fraction) / TICK_RATE
+    const elapsed = time - travel.current.time
+    travel.current.time = time
+    if (!group.visible) return
     sim.carVelocity(index, speed)
-    roll.current -= (speed.dot(forward) / WHEEL_RADIUS) * delta
-    for (const wheel of wheels) {
-      wheel.spin.rotation.z = roll.current
-      if (wheel.front) wheel.steer.rotation.y = -steer() * 0.45
-    }
+    if (elapsed > 0 && elapsed <= 0.11) travel.current.metres += forwardSpeed(group.quaternion, speed) * elapsed
+    turnWheels(wheels, travel.current.metres, steer())
+    fire(exhaust.current, (flags & BOOSTING) !== 0, time, speed.length())
   })
 
   return (
     <group ref={root}>
       <primitive object={model} />
-      <Flame ref={flame} />
-    </group>
-  )
-}
-
-function Flame({ ref }: { ref: React.Ref<Group> }) {
-  return (
-    <group ref={ref} position={[0.1388 - 0.59, 0.22, 0]} rotation-z={Math.PI / 2}>
-      <mesh position-y={0.28}>
-        <coneGeometry args={[0.11, 0.56, 16, 1, true]} />
-        <meshBasicMaterial color="#ff7a1a" transparent opacity={0.55} blending={AdditiveBlending} depthWrite={false} />
-      </mesh>
+      <Exhaust ref={exhaust} body={body} />
     </group>
   )
 }
@@ -401,7 +391,8 @@ function Flame({ ref }: { ref: React.Ref<Group> }) {
 /** Your car as it went in the match, see-through, from the hand-over on. */
 function Ghost({ replay, car, session }: { replay: Replay; car: number; session: Session }) {
   const data = replay.cars[car]
-  const { model } = useCarModel(data.body, data.team)
+  const { model, wheels } = useCarModel(data.body, data.team)
+  const roll = useReplayWheels(data, replay, wheels)
   const root = useRef<Group>(null)
   useMemo(
     () =>
@@ -421,7 +412,9 @@ function Ghost({ replay, car, session }: { replay: Replay; car: number; session:
     const group = root.current
     if (!group) return
     const shown = session.phase === "replay" || session.phase === "yours"
-    group.visible = shown && poseAt(data, replay.times, momentAt(replay.times, session.replayTime), group.position, group.quaternion)
+    const moment = momentAt(replay.times, session.replayTime)
+    group.visible = shown && poseAt(data, replay.times, moment, group.position, group.quaternion)
+    if (group.visible) roll(moment)
   })
 
   return (

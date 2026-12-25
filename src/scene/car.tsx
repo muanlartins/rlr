@@ -1,11 +1,13 @@
 import { useGLTF } from "@react-three/drei"
 import { useFrame } from "@react-three/fiber"
 import { useMemo, useRef } from "react"
-import { AdditiveBlending, Box3, Group, Vector3, type Mesh, type MeshStandardMaterial, type Object3D } from "three"
+import { Box3, Group, MathUtils, Vector3, type Mesh, type MeshStandardMaterial, type Object3D } from "three"
 import type { Body, Car as CarData, Replay } from "../replay/model"
 import { BOOSTING } from "../replay/model"
-import { momentAt, poseAt } from "../replay/sample"
+import { momentAt, poseAt, type Moment } from "../replay/sample"
 import type { Playback } from "../playback"
+import { Exhaust, fire, type ExhaustMesh } from "./exhaust"
+import { mountWheels, turnWheels, wheelTravel } from "./wheels"
 import { TEAMS } from "./field"
 
 const MODELS: Record<Body, string> = {
@@ -21,68 +23,48 @@ const MODELS: Record<Body, string> = {
 const LENGTH = 1.18
 const AHEAD = 0.1388
 export const RIDE = 0.1701
-const WHEEL_RADIUS = 0.17
-/** How far the front wheels turn at full lock, in radians. */
-const LOCK = 0.45
-
-const forward = new Vector3()
 const velocity = new Vector3()
 
 /** A player's car: its body painted in the team colour, wheels that roll and steer, and a boost flame. */
 export function Car({ car, replay, playback }: { car: CarData; replay: Replay; playback: Playback }) {
   const { model, wheels } = useCarModel(car.body, car.team)
   const root = useRef<Group>(null)
-  const flame = useRef<Group>(null)
-  const roll = useRef(0)
+  const exhaust = useRef<ExhaustMesh>(null)
+  const roll = useReplayWheels(car, replay, wheels)
 
-  useFrame((_, delta) => {
+  useFrame(() => {
     const group = root.current
     if (!group) return
     const moment = momentAt(replay.times, playback.time)
     group.visible = poseAt(car, replay.times, moment, group.position, group.quaternion)
     if (!group.visible) return
     const { frame } = moment
-    if (flame.current) {
-      flame.current.visible = (car.flags[frame] & BOOSTING) !== 0
-      flame.current.scale.y = 0.85 + Math.random() * 0.3
-    }
-    forward.set(1, 0, 0).applyQuaternion(group.quaternion)
-    velocity.fromArray(car.vel, frame * 3)
-    const step = playback.playing ? delta * playback.speed : 0
-    roll.current -= (velocity.dot(forward) / WHEEL_RADIUS) * step
-    for (const wheel of wheels) {
-      wheel.spin.rotation.z = roll.current
-      if (wheel.front) wheel.steer.rotation.y = -car.steer[frame] * LOCK
-    }
+    roll(moment)
+    fire(exhaust.current, (car.flags[frame] & BOOSTING) !== 0, playback.time, velocity.fromArray(car.vel, frame * 3).length())
   })
 
   return (
     <group ref={root}>
       <primitive object={model} />
-      <group ref={flame} position={[AHEAD - LENGTH / 2, 0.22, 0]} rotation-z={Math.PI / 2}>
-        <mesh position-y={0.28}>
-          <coneGeometry args={[0.11, 0.56, 16, 1, true]} />
-          <meshBasicMaterial color="#ff7a1a" transparent opacity={0.55} blending={AdditiveBlending} depthWrite={false} />
-        </mesh>
-        <mesh position-y={0.16}>
-          <coneGeometry args={[0.06, 0.32, 12, 1, true]} />
-          <meshBasicMaterial color="#fff1b8" transparent opacity={0.9} blending={AdditiveBlending} depthWrite={false} />
-        </mesh>
-      </group>
+      <Exhaust ref={exhaust} body={car.body} />
     </group>
   )
+}
+
+export function useReplayWheels(car: CarData, replay: Replay, wheels: ReturnType<typeof mountWheels>) {
+  const travel = useMemo(() => wheelTravel(car, replay.times), [car, replay.times])
+
+  return (moment: Moment) => {
+    const { frame, alpha } = moment
+    const next = car.present[frame + 1] && replay.times[frame + 1] - replay.times[frame] < 0.5 ? frame + 1 : frame
+    turnWheels(wheels, MathUtils.lerp(travel[frame], travel[next], alpha), MathUtils.lerp(car.steer[frame], car.steer[next], alpha))
+  }
 }
 
 /** A copy of a body's model of its own, painted for `team`, its wheels free to turn. */
 export function useCarModel(body: Body, team: 0 | 1) {
   const { scene } = useGLTF(MODELS[body])
   return useMemo(() => build(scene, team), [scene, team])
-}
-
-interface Wheel {
-  steer: Group
-  spin: Group
-  front: boolean
 }
 
 /**
@@ -111,21 +93,7 @@ function build(scene: Object3D, team: 0 | 1) {
     mesh.castShadow = true
   })
 
-  const wheels: Wheel[] = []
-  const axles: Object3D[] = []
-  car.traverse((part) => /- (FR|FL|BR|BL) \(/.test(part.name) && axles.push(part))
-  car.updateMatrixWorld(true)
-  for (const axle of axles) {
-    const steer = new Group()
-    const spin = new Group()
-    axle.parent!.add(steer)
-    axle.getWorldPosition(steer.position)
-    steer.parent!.worldToLocal(steer.position)
-    steer.add(spin)
-    spin.attach(axle)
-    wheels.push({ steer, spin, front: /- F[RL] \(/.test(axle.name) })
-  }
-  return { model, wheels }
+  return { model, wheels: mountWheels(model) }
 }
 
 for (const url of Object.values(MODELS)) useGLTF.preload(url)

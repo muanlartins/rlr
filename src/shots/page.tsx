@@ -18,7 +18,9 @@ import { BoxGeometry, BufferGeometry, EdgesGeometry, Float32BufferAttribute, typ
 import { loadBindings } from "../physics/bindings"
 import { UU } from "../replay/model"
 import { Bloom, GameBall, INK, Lights } from "../rotation/rig"
-import { type Clock, CarModel, Lane, Ticker, Transport, quaternionOf } from "../rotation/stage"
+import { useCarModel } from "../scene/car"
+import { poseTravel, turnWheels } from "../scene/wheels"
+import { type Clock, Lane, Ticker, Transport, quaternionOf } from "../rotation/stage"
 import { BEFORE, SCENES, type Demo } from "./demos"
 
 const LEVEL: [number, number, number] = [-1.2, 0.35, 3.3]
@@ -205,6 +207,8 @@ function Shot({ demo, look, aim, shift = [-0.35, 0, 0], clock }: { demo: Demo; l
       }),
     [demo],
   )
+  const { model, wheels } = useCarModel("octane", 1)
+  const travel = useMemo(() => poseTravel(quats.map((quat, i) => ({ pos: scene(demo.car[i]), quat }))), [demo, quats])
   const edges = useMemo(() => new EdgesGeometry(new BoxGeometry(...(HITBOX.size as [number, number, number]))), [])
   // The ball's way out, drawn as far as it has gone.
   const trail = useMemo(() => {
@@ -252,6 +256,7 @@ function Shot({ demo, look, aim, shift = [-0.35, 0, 0], clock }: { demo: Demo; l
     const t = Math.max(0, Math.min(clock.current.tick, demo.car.length - 1))
     const i = Math.min(Math.floor(t), demo.car.length - 2)
     const f = t - i
+    turnWheels(wheels, travel[i] + f * (travel[i + 1] - travel[i]), 0)
     if (car.current) {
       car.current.position.lerpVectors(scene(demo.car[i], va), scene(demo.car[i + 1], vb), f)
       car.current.quaternion.slerpQuaternions(qa.copy(quats[i]), qb.copy(quats[i + 1]), f)
@@ -280,7 +285,7 @@ function Shot({ demo, look, aim, shift = [-0.35, 0, 0], clock }: { demo: Demo; l
         fadeStrength={1.6}
       />
       <group ref={car}>
-        <CarModel team={1} />
+        <primitive object={model} />
         <lineSegments geometry={edges} position={HITBOX.offset as [number, number, number]} renderOrder={10}>
           <lineBasicMaterial color="#c9d6ff" transparent opacity={0.55} depthTest={false} toneMapped={false} />
         </lineSegments>

@@ -19,6 +19,7 @@ import { ControlsSheet } from "../play/controls-sheet"
 import { Cap, Choices, Option, Setting, Switch } from "../ui/choices"
 import { Arena } from "../scene/arena"
 import { Follow, type Track } from "../scene/cameras"
+import { poseTravel, turnWheels } from "../scene/wheels"
 import { useCarModel } from "../scene/car"
 import { BALL_RADIUS } from "../scene/field"
 import { PadMarker, showPad } from "../scene/pads"
@@ -706,7 +707,7 @@ function World({
       {pads.map((pad, index) => (
         <PadMarker key={index} ref={(group) => void (padGroups.current[index] = group)} at={[pad.pos.x, pad.pos.z]} big={pad.big} />
       ))}
-      <SimCar sim={sim} index={0} body="octane" team={0} steer={() => 0} alpha={() => 1} />
+      <SimCar sim={sim} index={0} body="octane" team={0} steer={() => attempt.current?.steer ?? 0} alpha={() => 1} />
       {ghost && <Ghost poses={ghost} attempt={attempt} />}
       {real && <Ghost poses={real} attempt={attempt} team={1} />}
       <group ref={ballRoot}>
@@ -721,7 +722,8 @@ function World({
 
 /** The recipe's car, see-through, where it was at this tick of the run. */
 function Ghost({ poses, attempt, team = 0 }: { poses: Pose[]; attempt: React.RefObject<Attempt | undefined>; team?: 0 | 1 }) {
-  const { model } = useCarModel("octane", team)
+  const { model, wheels } = useCarModel("octane", team)
+  const travel = useMemo(() => poseTravel(poses), [poses])
   const root = useRef<Group>(null)
   useMemo(
     () =>
@@ -741,9 +743,11 @@ function Ghost({ poses, attempt, team = 0 }: { poses: Pose[]; attempt: React.Ref
     const group = root.current
     const now = attempt.current
     if (!group || !now) return
-    const pose = now.phase === "ready" ? undefined : poses[Math.min(now.tick, poses.length - 1)]
+    const index = Math.min(now.tick, poses.length - 1)
+    const pose = now.phase === "ready" ? undefined : poses[index]
     group.visible = Boolean(pose)
     if (pose) {
+      turnWheels(wheels, travel[index], 0)
       group.position.copy(pose.pos)
       group.quaternion.copy(pose.quat)
     }
