@@ -5,6 +5,7 @@ import { Look } from "./look"
 import { Pitch } from "./pitch"
 import { Sky } from "./sky"
 import { Stadium } from "./stadium"
+import { Stands } from "./stands"
 
 /** The lit stadium and pitch, with whatever goes on it as children. */
 export function Arena({ children, onMissed }: { children: ReactNode; onMissed?: () => void }) {
@@ -31,6 +32,7 @@ export function Arena({ children, onMissed }: { children: ReactNode; onMissed?: 
       <Sky />
       <Suspense fallback={null}>
         <Stadium />
+        <Stands />
         <Pitch />
       </Suspense>
       {children}

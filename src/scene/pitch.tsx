@@ -2,12 +2,12 @@ import { Line } from "@react-three/drei"
 import { useMemo } from "react"
 import { CanvasTexture, DoubleSide, MeshStandardMaterial, RepeatWrapping, Shape, SRGBColorSpace } from "three"
 import { detailed } from "./detail"
-import { BACK, CEILING, GOAL, SIDE, TEAMS } from "./field"
+import { BACK, CEILING, GOAL, PADS, SIDE, TEAMS } from "./field"
 import { glow } from "./look"
 import { arenaShell, type Shell } from "./shell"
 
 /** The glass's light: strong by the floor, faint at the ceiling, as the game's lit from below. */
-const wallAlpha = (height: number) => 0.16 + 0.6 * Math.pow(Math.max(0, 1 - height / CEILING), 1.6)
+const wallAlpha = (height: number) => 0.08 + 0.46 * Math.pow(Math.max(0, 1 - height / CEILING), 1.6)
 
 let made: Shell | undefined
 /** The arena's curved shell, made once and shared by every canvas. */
@@ -21,22 +21,17 @@ const shell = () => (made ??= arenaShell(wallAlpha))
 export function Pitch() {
   const floor = useMemo(() => new Shape(shell().floor.map(([x, z]) => ({ x, y: -z }) as never)), [])
   const markings = useMemo(drawMarkings, [])
-  const floorLattice = useMemo(() => lattice({ every: 3, line: "rgba(220, 230, 255, 0.9)", width: 3 }), [])
+  const blades = useMemo(grass, [])
   // Turf: a fine grain over the paint, and the stripes catching the light by which way they were mown.
   const turf = useMemo(
-    () => detailed(new MeshStandardMaterial({ map: markings, roughness: 0.85, metalness: 0.05 }), { scale: 0.35, amount: 0.16, rough: 0.1, sheen: 0.14 }),
-    [markings],
+    () => detailed(new MeshStandardMaterial({ map: markings, bumpMap: blades, bumpScale: 0.0025, roughness: 0.84 }), { scale: 0.14, amount: 0.32, rough: 0.1, sheen: 0.09 }),
+    [markings, blades],
   )
 
   return (
     <group>
       <mesh rotation-x={-Math.PI / 2} receiveShadow material={turf}>
         <shapeGeometry args={[floor]} />
-      </mesh>
-      {/* The lattice over the floor: what gives the floor its scale and its lines running off into the distance. */}
-      <mesh rotation-x={-Math.PI / 2} position-y={0.01} renderOrder={1}>
-        <shapeGeometry args={[floor]} />
-        <meshBasicMaterial map={floorLattice} transparent opacity={0.13} depthWrite={false} polygonOffset polygonOffsetFactor={-1} />
       </mesh>
       <Walls />
       <Goal team={0} />
@@ -46,16 +41,16 @@ export function Pitch() {
 }
 
 /**
- * The arena's shell, curved as the game's: the floor ramps, solid like the floor with its lattice bending up them;
+ * The arena's shell, curved as the game's: the floor ramps, with a lattice bending up them;
  * the glass walls with their rounded corners and the ceiling ramp, the lattice fading upwards; light along the ramps'
  * top edge and faint lines where the ceiling curves.
  */
 function Walls() {
   const { ramps, walls, lines } = shell()
   const rampLattice = useMemo(() => lattice({ every: 3, line: "rgba(133, 167, 255, 1)", width: 4 }), [])
-  const wallLattice = useMemo(() => lattice({ every: 3, line: "rgba(133, 167, 255, 1)", width: 5, fill: "rgba(133, 167, 255, 0.22)" }), [])
+  const wallLattice = useMemo(() => lattice({ every: 3, line: "rgba(133, 167, 255, 1)", width: 3, fill: "rgba(133, 167, 255, 0.09)" }), [])
   const ramp = useMemo(
-    () => detailed(new MeshStandardMaterial({ color: "#14245a", roughness: 0.7, metalness: 0.1, side: DoubleSide }), { scale: 0.35, amount: 0.18, rough: 0.12 }),
+    () => detailed(new MeshStandardMaterial({ color: "#14245a", roughness: 0.7, metalness: 0.1 }), { scale: 0.35, amount: 0.18, rough: 0.12 }),
     [],
   )
 
@@ -65,12 +60,12 @@ function Walls() {
         <group key={index}>
           <mesh geometry={geometry} receiveShadow material={ramp} />
           <mesh geometry={geometry} renderOrder={1}>
-            <meshBasicMaterial map={rampLattice} transparent opacity={0.3} side={DoubleSide} depthWrite={false} polygonOffset polygonOffsetFactor={-1} />
+            <meshBasicMaterial map={rampLattice} transparent opacity={0.3} depthWrite={false} polygonOffset polygonOffsetFactor={-1} />
           </mesh>
         </group>
       ))}
       <mesh geometry={walls} renderOrder={2}>
-        <meshBasicMaterial map={wallLattice} vertexColors transparent side={DoubleSide} depthWrite={false} />
+        <meshBasicMaterial map={wallLattice} vertexColors transparent depthWrite={false} />
       </mesh>
       {lines.rampTop.map((points, index) => (
         <Line key={index} points={points} color={glow("#85a7ff", 3.2)} lineWidth={2} />
@@ -86,6 +81,7 @@ function Goal({ team }: { team: 0 | 1 }) {
   const { color } = TEAMS[team]
   const side = team === 0 ? -1 : 1
   const { halfWidth: w, height: h, depth } = GOAL
+  const net = useMemo(() => lattice({ every: 0.68, line: "#ffffff", width: 8, fill: "rgba(255,255,255,0.18)" }), [])
   const mouth = side * BACK
   const back = side * (BACK + depth)
   const frame: [number, number, number][] = [
@@ -96,6 +92,17 @@ function Goal({ team }: { team: 0 | 1 }) {
   ]
   return (
     <group>
+      {/* Put the posts outside the playing volume, leaving the measured opening clear. */}
+      {[-1, 1].map((sign) => (
+        <mesh key={sign} position={[sign * (w + 0.14), h / 2, mouth]}>
+          <cylinderGeometry args={[0.14, 0.14, h, 16]} />
+          <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.6} metalness={0.45} roughness={0.3} />
+        </mesh>
+      ))}
+      <mesh position={[0, h + 0.14, mouth]} rotation-z={Math.PI / 2}>
+        <cylinderGeometry args={[0.14, 0.14, w * 2 + 0.56, 16]} />
+        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.6} metalness={0.45} roughness={0.3} />
+      </mesh>
       <mesh position={[0, 0.005, side * (BACK + depth / 2)]} rotation-x={-Math.PI / 2}>
         <planeGeometry args={[w * 2, depth]} />
         <meshStandardMaterial color={TEAMS[team].deep} roughness={0.9} />
@@ -107,11 +114,15 @@ function Goal({ team }: { team: 0 | 1 }) {
         { position: [w, h / 2, side * (BACK + depth / 2)], rotation: [0, Math.PI / 2, 0], size: [depth, h] },
       ].map(({ position, rotation, size }, index) => (
         <mesh key={index} position={position as never} rotation={rotation as never}>
-          <planeGeometry args={size as never} />
-          <meshBasicMaterial color={color} transparent opacity={0.12} side={DoubleSide} depthWrite={false} />
+          <planeGeometry args={size as never} onUpdate={(geometry) => {
+            const { position, uv } = geometry.attributes
+            for (let i = 0; i < uv.count; i++) uv.setXY(i, position.getX(i), position.getY(i))
+            uv.needsUpdate = true
+          }} />
+          <meshBasicMaterial map={net} color={color} transparent opacity={0.72} side={DoubleSide} depthWrite={false} />
         </mesh>
       ))}
-      <Line points={frame} color={glow(color, 2.6)} lineWidth={4} />
+      <Line points={frame} color={glow(color, 3.4)} lineWidth={2.5} />
       <Line points={box} color={color} lineWidth={1.5} transparent opacity={0.7} />
       <Line points={[[-w, 0.03, mouth], [w, 0.03, mouth]]} color={glow(color, 2.6)} lineWidth={3} />
     </group>
@@ -168,20 +179,49 @@ function drawMarkings() {
   // Canvas y runs from Blue's end (top) to Orange's (bottom).
   const at = (x: number, z: number) => [px(x + SIDE), px(z + BACK)] as const
 
-  g.fillStyle = "#0e1a3a"
+  g.fillStyle = "#237563"
   g.fillRect(0, 0, width, height)
   const stripes = 14
   for (let i = 0; i < stripes; i++) {
     if (i % 2) continue
-    g.fillStyle = "#11204a"
+    g.fillStyle = "#1c635c"
     g.fillRect(0, (height / stripes) * i, width, height / stripes)
   }
   for (const [team, from, to] of [[0, 0, height / 2], [1, height, height / 2]] as const) {
     const wash = g.createLinearGradient(0, from, 0, to)
-    wash.addColorStop(0, `${TEAMS[team].color}40`)
+    wash.addColorStop(0, `${TEAMS[team].color}8c`)
+    wash.addColorStop(0.45, `${TEAMS[team].color}20`)
     wash.addColorStop(1, `${TEAMS[team].color}00`)
     g.fillStyle = wash
     g.fillRect(0, Math.min(from, to), width, height / 2)
+  }
+
+  // More colour around the boxes and in the corners, without obscuring the midfield.
+  for (const team of [0, 1] as const) {
+    const { color } = TEAMS[team]
+    g.save()
+    g.translate(...at(0, team === 0 ? -BACK : BACK))
+    if (team === 1) g.scale(1, -1)
+    g.fillStyle = color + "44"
+    g.fillRect(-px(15), 0, px(30), px(12))
+    g.strokeStyle = color + "ea"
+    g.lineWidth = px(0.65)
+    g.beginPath()
+    g.moveTo(-px(37.6), px(BACK))
+    g.lineTo(-px(37.6), px(13))
+    g.lineTo(-px(27), px(2.4))
+    g.lineTo(-px(9), px(2.4))
+    g.moveTo(px(37.6), px(BACK))
+    g.lineTo(px(37.6), px(13))
+    g.lineTo(px(27), px(2.4))
+    g.lineTo(px(9), px(2.4))
+    g.stroke()
+    g.lineWidth = px(0.28)
+    g.setLineDash([px(0.24), px(0.26)])
+    g.beginPath()
+    g.arc(0, px(BACK), px(10.8), Math.PI, 2 * Math.PI)
+    g.stroke()
+    g.restore()
   }
 
   // A soft shadow where the floor meets the walls, for the corner's depth.
@@ -196,7 +236,7 @@ function drawMarkings() {
   g.stroke()
   g.restore()
 
-  g.strokeStyle = "rgba(220, 230, 255, 0.55)"
+  g.strokeStyle = "rgba(223, 242, 255, 0.74)"
   g.lineWidth = px(0.25)
   const line = (points: [number, number][]) => {
     g.beginPath()
@@ -209,12 +249,23 @@ function drawMarkings() {
   g.stroke()
   g.beginPath()
   g.arc(...at(0, 0), px(0.6), 0, Math.PI * 2)
-  g.fillStyle = "rgba(220, 230, 255, 0.55)"
+  g.fillStyle = "rgba(223, 242, 255, 0.74)"
   g.fill()
   for (const side of [-1, 1]) {
     const z = side * BACK
     line([[-GOAL.halfWidth - 6, z], [-GOAL.halfWidth - 6, z - side * 12], [GOAL.halfWidth + 6, z - side * 12], [GOAL.halfWidth + 6, z]])
     line([[-GOAL.halfWidth - 14, z], [-GOAL.halfWidth - 14, z - side * 22], [GOAL.halfWidth + 14, z - side * 22], [GOAL.halfWidth + 14, z]])
+  }
+
+  // Recessed metal pads stay on the turf when a pickup is gone.
+  for (const { pos, big } of PADS) {
+    g.beginPath()
+    g.arc(...at(...pos), px(big ? 1.72 : 0.91), 0, Math.PI * 2)
+    g.fillStyle = "#101e32"
+    g.fill()
+    g.strokeStyle = "#7495ac"
+    g.lineWidth = px(0.09)
+    g.stroke()
   }
 
   const texture = new CanvasTexture(canvas)
@@ -223,5 +274,37 @@ function drawMarkings() {
   // The floor's UVs are its own x and -z in metres; fit the canvas over them.
   texture.repeat.set(1 / (SIDE * 2), 1 / (BACK * 2))
   texture.offset.set(0.5, 0.5)
+  return texture
+}
+
+/** A small, tileable height field. Mipmaps let the short fibres disappear with distance. */
+function grass() {
+  const canvas = document.createElement("canvas")
+  canvas.width = canvas.height = 512
+  const g = canvas.getContext("2d")!
+  let seed = 378
+  const random = () => ((seed = (1664525 * seed + 1013904223) >>> 0) / 4294967296)
+  g.fillStyle = "#666"
+  g.fillRect(0, 0, 512, 512)
+  g.lineWidth = 1.5
+  for (let i = 0; i < 42000; i++) {
+    const x = random() * 512, y = random() * 512
+    const dx = random() * 6 - 3, dy = random() * 5 + 2
+    g.strokeStyle = random() > 0.5 ? "#cecece" : "#303030"
+    g.beginPath()
+    g.moveTo(x, y)
+    g.lineTo(x + dx, y + dy)
+    if (x < 3 || x > 509 || y > 505) {
+      const u = x < 3 ? x + 512 : x > 509 ? x - 512 : x
+      const v = y > 505 ? y - 512 : y
+      g.moveTo(u, v)
+      g.lineTo(u + dx, v + dy)
+    }
+    g.stroke()
+  }
+  const texture = new CanvasTexture(canvas)
+  texture.wrapS = texture.wrapT = RepeatWrapping
+  texture.repeat.setScalar(1 / 3)
+  texture.anisotropy = 4
   return texture
 }
