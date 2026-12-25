@@ -1,7 +1,9 @@
 import { Line } from "@react-three/drei"
 import { useMemo } from "react"
-import { CanvasTexture, DoubleSide, RepeatWrapping, Shape, SRGBColorSpace } from "three"
+import { CanvasTexture, DoubleSide, MeshStandardMaterial, RepeatWrapping, Shape, SRGBColorSpace } from "three"
+import { detailed } from "./detail"
 import { BACK, CEILING, GOAL, SIDE, TEAMS } from "./field"
+import { glow } from "./look"
 import { arenaShell, type Shell } from "./shell"
 
 /** The glass's light: strong by the floor, faint at the ceiling, as the game's lit from below. */
@@ -20,12 +22,16 @@ export function Pitch() {
   const floor = useMemo(() => new Shape(shell().floor.map(([x, z]) => ({ x, y: -z }) as never)), [])
   const markings = useMemo(drawMarkings, [])
   const floorLattice = useMemo(() => lattice({ every: 3, line: "rgba(220, 230, 255, 0.9)", width: 3 }), [])
+  // Turf: a fine grain over the paint, and the stripes catching the light by which way they were mown.
+  const turf = useMemo(
+    () => detailed(new MeshStandardMaterial({ map: markings, roughness: 0.85, metalness: 0.05 }), { scale: 0.35, amount: 0.16, rough: 0.1, sheen: 0.14 }),
+    [markings],
+  )
 
   return (
     <group>
-      <mesh rotation-x={-Math.PI / 2} receiveShadow>
+      <mesh rotation-x={-Math.PI / 2} receiveShadow material={turf}>
         <shapeGeometry args={[floor]} />
-        <meshStandardMaterial map={markings} roughness={0.85} metalness={0.05} />
       </mesh>
       {/* The lattice over the floor: what gives the floor its scale and its lines running off into the distance. */}
       <mesh rotation-x={-Math.PI / 2} position-y={0.01} renderOrder={1}>
@@ -48,14 +54,16 @@ function Walls() {
   const { ramps, walls, lines } = shell()
   const rampLattice = useMemo(() => lattice({ every: 3, line: "rgba(133, 167, 255, 1)", width: 4 }), [])
   const wallLattice = useMemo(() => lattice({ every: 3, line: "rgba(133, 167, 255, 1)", width: 5, fill: "rgba(133, 167, 255, 0.22)" }), [])
+  const ramp = useMemo(
+    () => detailed(new MeshStandardMaterial({ color: "#14245a", roughness: 0.7, metalness: 0.1, side: DoubleSide }), { scale: 0.35, amount: 0.18, rough: 0.12 }),
+    [],
+  )
 
   return (
     <group>
       {ramps.map((geometry, index) => (
         <group key={index}>
-          <mesh geometry={geometry} receiveShadow>
-            <meshStandardMaterial color="#14245a" roughness={0.7} metalness={0.1} side={DoubleSide} />
-          </mesh>
+          <mesh geometry={geometry} receiveShadow material={ramp} />
           <mesh geometry={geometry} renderOrder={1}>
             <meshBasicMaterial map={rampLattice} transparent opacity={0.3} side={DoubleSide} depthWrite={false} polygonOffset polygonOffsetFactor={-1} />
           </mesh>
@@ -65,9 +73,9 @@ function Walls() {
         <meshBasicMaterial map={wallLattice} vertexColors transparent side={DoubleSide} depthWrite={false} />
       </mesh>
       {lines.rampTop.map((points, index) => (
-        <Line key={index} points={points} color="#85a7ff" lineWidth={2} />
+        <Line key={index} points={points} color={glow("#85a7ff", 3.2)} lineWidth={2} />
       ))}
-      <Line points={lines.ceiling} color="#85a7ff" lineWidth={1} transparent opacity={0.35} />
+      <Line points={lines.ceiling} color={glow("#85a7ff", 1.6)} lineWidth={1} transparent opacity={0.35} />
       <Line points={lines.top} color="#85a7ff" lineWidth={1} transparent opacity={0.25} />
     </group>
   )
@@ -103,9 +111,9 @@ function Goal({ team }: { team: 0 | 1 }) {
           <meshBasicMaterial color={color} transparent opacity={0.12} side={DoubleSide} depthWrite={false} />
         </mesh>
       ))}
-      <Line points={frame} color={color} lineWidth={4} />
+      <Line points={frame} color={glow(color, 2.6)} lineWidth={4} />
       <Line points={box} color={color} lineWidth={1.5} transparent opacity={0.7} />
-      <Line points={[[-w, 0.03, mouth], [w, 0.03, mouth]]} color={color} lineWidth={3} />
+      <Line points={[[-w, 0.03, mouth], [w, 0.03, mouth]]} color={glow(color, 2.6)} lineWidth={3} />
     </group>
   )
 }

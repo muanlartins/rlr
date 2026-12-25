@@ -77,6 +77,13 @@ the game's. Read `README.md` for what it does and the credits.
   and on the glass in Klein claro, strong by the floor and fading towards the ceiling (vertex alpha, UVs in metres
   along the surface so it runs on round the corners); light along the ramps' top edge;
   a soft shadow where the floor meets the walls; the fog close enough (60–330 m) to dim the far end and the stands.
+- **The finish** (2026-12-25, after Luan saw speedflipple.com: "quero que o RLR seja bonito assim"): the picture is
+  drawn in HDR and finished by `scene/look.tsx` (N8AO contact shadows, bloom on whatever goes past white, ACES tone
+  mapping, a faint vignette); `?leve` turns it off. To make something shine, give it a colour past white with
+  `glow()` (the ramps' top edge, the goals' frames, the stadium's lights), not a brighter material. Flat surfaces get
+  a grain in world space (`scene/detail.ts`: the stadium, the ramps, the floor's turf, whose mown stripes catch the
+  light by which way you look along the pitch); the night over it is `scene/sky.tsx`. Neutral tone mapping was tried
+  and dropped: it showed the boost pads' true orange, read as the orange team's.
 - **Placing a car.** The replay gives the centre of mass. The Octane hitbox (the
   Fennec's too) is 1.18 m long, centred 0.14 m ahead of it, and the wheels touch
   the floor 0.17 m below it (`scene/car.tsx`). Every body without its own model

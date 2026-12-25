@@ -1,7 +1,9 @@
 import { Environment, Lightformer } from "@react-three/drei"
 import { Canvas } from "@react-three/fiber"
 import { Suspense, type ReactNode } from "react"
+import { Look } from "./look"
 import { Pitch } from "./pitch"
+import { Sky } from "./sky"
 import { Stadium } from "./stadium"
 
 /** The lit stadium and pitch, with whatever goes on it as children. */
@@ -26,11 +28,13 @@ export function Arena({ children, onMissed }: { children: ReactNode; onMissed?: 
         <Lightformer form="rect" color="#85a7ff" intensity={1.5} position={[-60, 10, 0]} rotation-y={Math.PI / 2} scale={[100, 10, 1]} />
         <Lightformer form="rect" color="#ffb067" intensity={1} position={[60, 10, 0]} rotation-y={-Math.PI / 2} scale={[100, 10, 1]} />
       </Environment>
+      <Sky />
       <Suspense fallback={null}>
         <Stadium />
         <Pitch />
       </Suspense>
       {children}
+      <Look />
     </Canvas>
   )
 }

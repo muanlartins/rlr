@@ -1,6 +1,7 @@
 import { useGLTF } from "@react-three/drei"
 import { useMemo } from "react"
 import { Color, MeshStandardMaterial, type Mesh } from "three"
+import { detailed } from "./detail"
 
 const MODEL = `${import.meta.env.BASE_URL}models/stadium.glb`
 
@@ -43,14 +44,16 @@ export function Stadium() {
       if (!mesh.isMesh) return
       const name = (mesh.material as MeshStandardMaterial).name
       const [, look] = PAINT.find(([prefix]) => name.startsWith(prefix))!
-      mesh.material = new MeshStandardMaterial({
+      const material = new MeshStandardMaterial({
         name,
         color: look.color,
-        emissive: look.glow ? new Color(look.color) : undefined,
+        emissive: look.glow ? new Color(look.color) : new Color(0),
         emissiveIntensity: look.glow ?? 0,
         metalness: look.metal ?? 0.1,
         roughness: look.rough ?? 0.7,
       })
+      // What shines stays clean; the rest gets a grain a metre across, so the stands read as built, not flat.
+      mesh.material = look.glow ? material : detailed(material, { scale: 0.9, amount: 0.22, rough: 0.08 })
       mesh.receiveShadow = true
     })
   }, [scene])
