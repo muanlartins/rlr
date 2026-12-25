@@ -9,6 +9,7 @@ import type { Playback } from "../playback"
 import { Exhaust, fire, type ExhaustMesh } from "./exhaust"
 import { mountWheels, turnWheels, wheelTravel } from "./wheels"
 import { TEAMS } from "./field"
+import { Hitbox } from "./touches"
 
 const MODELS: Record<Body, string> = {
   octane: `${import.meta.env.BASE_URL}models/octane.glb`,
@@ -25,8 +26,11 @@ const AHEAD = 0.1388
 export const RIDE = 0.1701
 const velocity = new Vector3()
 
-/** A player's car: its body painted in the team colour, wheels that roll and steer, and a boost flame. */
-export function Car({ car, replay, playback }: { car: CarData; replay: Replay; playback: Playback }) {
+/**
+ * A player's car: its body painted in the team colour, wheels that roll and steer, and a boost flame; with its real
+ * hitbox drawn around it when `hitbox` (`index` is its place in the replay's cars, for its touches).
+ */
+export function Car({ car, index, replay, playback, hitbox = false }: { car: CarData; index: number; replay: Replay; playback: Playback; hitbox?: boolean }) {
   const { model, wheels } = useCarModel(car.body, car.team)
   const root = useRef<Group>(null)
   const exhaust = useRef<ExhaustMesh>(null)
@@ -47,6 +51,7 @@ export function Car({ car, replay, playback }: { car: CarData; replay: Replay; p
     <group ref={root}>
       <primitive object={model} />
       <Exhaust ref={exhaust} body={car.body} />
+      {hitbox && <Hitbox replay={replay} playback={playback} car={index} />}
     </group>
   )
 }

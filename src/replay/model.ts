@@ -98,6 +98,8 @@ export interface Replay {
   kickoffs: Kickoff[]
   demos: { time: number; attacker: string; victim: string }[]
   pads: Pad[]
+  /** Each touch as drawn, once loaded (`contact.ts`): when, by whom, and where on the car. */
+  contacts?: import("./contact").Contact[]
 }
 
 /** The arrays a replay is made of, to hand it across threads without copying. */
