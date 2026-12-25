@@ -699,7 +699,7 @@ function World({
   const track: Track = (at, rotation, ball) => {
     sim.car(0, 1, at, rotation)
     sim.ball(1, ball, turn)
-    return { settings: CAMERA, ballCam: clock.current.ballCam }
+    return { settings: CAMERA, ballCam: clock.current.ballCam, time: sim.tick / TICK_RATE }
   }
 
   return (

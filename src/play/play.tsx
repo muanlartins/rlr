@@ -333,7 +333,7 @@ function World({ sim, session, input, options, paused, onHud }: { sim: Sim; sess
   const track: Track = (at, rotation, ball) => {
     sim.car(mine, alphaOf(), at, rotation)
     sim.ball(alphaOf(), ball, turn)
-    return { settings: camera, ballCam: clock.current.ballCam }
+    return { settings: camera, ballCam: clock.current.ballCam, time: (sim.tick + alphaOf()) / TICK_RATE }
   }
 
   return (
