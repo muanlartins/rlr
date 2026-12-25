@@ -73,10 +73,13 @@ the game's. Read `README.md` for what it does and the credits.
   rounded into the walls, the ceiling ramp, round the posts), so what's drawn is
   what the ball and cars meet; the floor is the same outline.
 - **Depth** (Luan, 2026-12-11: our walls lacked the game's effects, so the eye lost depth): the identity's lattice
-  (45°, a diamond every 3 m, `lattice()` in `scene/pitch.tsx`) over the floor, faint, bending up the solid floor ramps,
+  (45°, a diamond every 3 m, `lattice()` in `scene/pitch.tsx`) on the solid floor ramps,
   and on the glass in Klein claro, strong by the floor and fading towards the ceiling (vertex alpha, UVs in metres
   along the surface so it runs on round the corners); light along the ramps' top edge;
   a soft shadow where the floor meets the walls; the fog close enough (60–330 m) to dim the far end and the stands.
+- **The lower stands** (`scene/stands.tsx`) fill the gap between the glass and the stadium model. The seats,
+  fascia and floodlights use two draws. The floor has a tiled grass bump map and pad sockets at the standard
+  positions. The shell faces inwards so it never hides the car from a camera just outside it.
 - **The finish** (2026-12-25, after Luan saw speedflipple.com: "quero que o RLR seja bonito assim"): the picture is
   drawn in HDR and finished by `scene/look.tsx` (N8AO contact shadows, bloom on whatever goes past white, ACES tone
   mapping, a faint vignette); `?leve` turns it off. To make something shine, give it a colour past white with
@@ -89,9 +92,10 @@ the game's. Read `README.md` for what it does and the credits.
   the floor 0.17 m below it (`scene/car.tsx`). Every body without its own model
   shows as an Octane; `BODIES` in the worker maps product ids (23 Octane, 4284
   Fennec). Jako also made a Dominus, CC BY, if another body is wanted.
-- **Wheels** are separate nodes named `… - FR (Octane)` etc. in Jako's models;
-  `build()` hangs each on a steer pivot and a spin pivot. Keep them separate when
-  optimising (no `join`/`flatten`/`instance` on cars).
+- **Wheels** are separate nodes named `… - FR (Octane)` etc. in Jako's models. GLTFLoader replaces spaces
+  with underscores. `scene/wheels.ts` measures each wheel, hangs it from the car's axes and rolls it by signed
+  travel. Keep them separate when optimising (no `join`/`flatten`/`instance` on cars). The two jets and sparks
+  in `scene/exhaust.tsx` share one instanced draw per boosting car, sampled on replay or simulation time.
 - **Frames are ~30 a second** and uneven (33–59 ms). What's drawn is smoothed
   (`replay/smooth.ts`, at load): a rigid body's recorded position and velocity
   don't agree (network snapshots), and a Hermite curve through the positions with
@@ -454,9 +458,9 @@ the game's. Read `README.md` for what it does and the credits.
   and controls covered only 1/zoom of the width.
 - The following cameras (Diretor, a player's) frame the play above the bottom controls: their height is measured
   (`covered`) and the camera's centre moved up to the middle of what's left (`setViewOffset` on a taller frame, set
-  every frame since a resize puts the aspect back). The Director's own motion (`MOTION.director` in `cameras.tsx`):
-  the orbit turns at most 2.2 rad/s, tilts -0.3 to 0.6 rad with a high ball, and the camera rides a damped spring,
-  so a ball passing overhead doesn't whip it round; the followed car's name tag is hidden, as a player's is.
+  every frame since a resize puts the aspect back). The orbit in `scene/follow.ts` stays centred
+  on the car, damping yaw, pitch and speed pullback on scene time. A seek or a new shot cuts immediately.
+  The Director turns at most 2.2 rad/s and tilts from -0.3 to 0.6 rad. The followed car's name tag is hidden.
 - The games come from the relay (`scripts/rlcs/rlcs.mjs` in the site's repository, port 8803): `GET /estado`
   (series and downloaded replays), `/replays/<id>.replay` (CORS is the relay's). Its base is `&rlcs=`, else the
   replay URL's origin when it's localhost, else `http://127.0.0.1:8803`. A pick opens in place (no reload) and
@@ -521,5 +525,7 @@ the game's. Read `README.md` for what it does and the credits.
 
 ## Checking a change
 
-`pnpm exec tsc` and `pnpm build`. For pictures, a headless browser renders the
+`pnpm exec tsc` and `pnpm build`. To check the wheel assemblies, camera and walls run `node tools/check-wheels.mjs`,
+`node_modules/.bin/jiti tools/check-camera.ts` and `node_modules/.bin/jiti tools/check-shell.ts`.
+For pictures, a headless browser renders the
 WebGL only with `--use-angle=swiftshader --enable-unsafe-swiftshader`.
