@@ -1,12 +1,12 @@
 import { OrbitControls } from "@react-three/drei"
 import { useFrame, useThree } from "@react-three/fiber"
 import { useEffect, useMemo, useRef, type ComponentRef } from "react"
-import { MathUtils, Quaternion, Vector3, type PerspectiveCamera } from "three"
+import { MathUtils, PerspectiveCamera, Quaternion, Vector3 } from "three"
 import type { Playback } from "../playback"
 import { BALL_CAM, type CameraSettings, type Replay } from "../replay/model"
 import { momentAt, poseAt } from "../replay/sample"
 import { Chase, type Target } from "./follow"
-import { plan, shotAt, touches } from "./director"
+import { glide, plan, shotIndex, touches } from "./director"
 
 export type View =
   /** The game's spectator Director: behind the car about to play the ball, cutting between players (the default). */
@@ -27,6 +27,10 @@ const car = new Vector3()
 const ball = new Vector3()
 const rotation = new Quaternion()
 const spin = new Quaternion()
+const leftCar = new Vector3()
+const leftBall = new Vector3()
+const leftRotation = new Quaternion()
+const arrived = new Quaternion()
 export { BALL_CAM_PITCH } from "./follow"
 
 /**
@@ -36,6 +40,12 @@ export { BALL_CAM_PITCH } from "./follow"
  * car isn't on the pitch.
  */
 export type Track = (car: Vector3, rotation: Quaternion, ball: Vector3) => Target | undefined
+
+/**
+ * The shot being left while the camera glides to the current one (the Director's), as a `Track` does, with how far
+ * (0–1) the glide has gone. Nothing once it's over.
+ */
+export type Leaving = (car: Vector3, rotation: Quaternion, ball: Vector3) => { target: Target; weight: number } | undefined
 
 /** Drives the camera for the chosen view. */
 export function Cameras({ view, replay, playback, covered = 0 }: { view: View; replay: Replay; playback: Playback; covered?: number }) {
@@ -53,20 +63,33 @@ export function Cameras({ view, replay, playback, covered = 0 }: { view: View; r
   return <Follow track={track} covered={covered} />
 }
 
-/** The Director: its planned shots (`director.ts`), each behind its car with ball cam on; a new shot is a cut. */
+/**
+ * The Director: its planned shots (`director.ts`), each behind its car with ball cam on. A new shot glides there from
+ * the last one's car (`glide`), unless that car has gone.
+ */
 function Director({ replay, playback, covered }: { replay: Replay; playback: Playback; covered: number }) {
   const shots = useMemo(() => plan(replay), [replay])
-  // For checking from the console or a test: the cuts it planned.
-  useEffect(() => void ((window as unknown as { __diretor?: unknown }).__diretor = { shots, touches: touches(replay), goals: replay.goals, cars: replay.cars.map((car) => car.name), replay }), [shots, replay])
-  const track: Track = (car, rotation, ball) => {
-    const shot = shotAt(shots, playback.time)
+  const camera = useThree((state) => state.camera)
+  // For checking from the console or a test: the cuts it planned, and the camera to watch them.
+  useEffect(() => void ((window as unknown as { __diretor?: unknown }).__diretor = { shots, touches: touches(replay), goals: replay.goals, cars: replay.cars.map((car) => car.name), replay, camera, playback }), [shots, replay, camera, playback])
+  const behind = (index: number, car: Vector3, rotation: Quaternion, ball: Vector3): Target | undefined => {
+    const shot = shots[index]
     if (!shot) return undefined
     const moment = momentAt(replay.times, playback.time)
     if (!poseAt(replay.cars[shot.car], replay.times, moment, car, rotation)) return undefined
     const visible = poseAt(replay.ball, replay.times, moment, ball, spin)
     return { settings: DIRECTOR_CAMERA, ballCam: visible, shot: shot.start, time: playback.time, seek: playback.jumps }
   }
-  return <Follow track={track} covered={covered} motion="director" />
+  const track: Track = (car, rotation, ball) => behind(shotIndex(shots, playback.time), car, rotation, ball)
+  const leaving: Leaving = (car, rotation, ball) => {
+    const index = shotIndex(shots, playback.time)
+    const seconds = glide(replay, shots, index)
+    const weight = seconds > 0 ? (playback.time - shots[index].start) / seconds : 1
+    if (weight >= 1 || weight < 0) return undefined
+    const target = behind(index - 1, car, rotation, ball)
+    return target && { target, weight }
+  }
+  return <Follow track={track} leaving={leaving} covered={covered} motion="director" />
 }
 
 /**
@@ -131,10 +154,12 @@ export function Tactic() {
  * controls hide (px): the picture's centre is moved up to the middle of what's left, so the car and the ball stay in
  * view above them.
  */
-export function Follow({ track, covered = 0, motion = "game" }: { track: Track; covered?: number; motion?: "director" | "game" }) {
+export function Follow({ track, leaving, covered = 0, motion = "game" }: { track: Track; leaving?: Leaving; covered?: number; motion?: "director" | "game" }) {
   const camera = useThree((state) => state.camera) as PerspectiveCamera
   const size = useThree((state) => state.size)
-  const chase = useMemo(() => new Chase(), [])
+  // One smoothed rig per shot, so the one being left keeps moving with its car while the camera glides away from it.
+  const chases = useMemo(() => new Map<number | undefined, Chase>(), [])
+  const ghost = useMemo(() => new PerspectiveCamera(), [])
 
   // Leaving, the picture's centre goes back to the middle.
   useEffect(
@@ -160,7 +185,7 @@ export function Follow({ track, covered = 0, motion = "game" }: { track: Track; 
     }
 
     const followed = track(car, rotation, ball)
-    if (!followed) return chase.reset()
+    if (!followed) return chases.clear()
     const settings = followed.settings ?? DEFAULT_CAMERA
     // The game's field of view is horizontal; three's is vertical (over the taller frame when the centre is moved up).
     const fov = MathUtils.radToDeg(2 * Math.atan(Math.tan(MathUtils.degToRad(settings.fov) / 2) / camera.aspect))
@@ -168,7 +193,27 @@ export function Follow({ track, covered = 0, motion = "game" }: { track: Track; 
       camera.fov = fov
       camera.updateProjectionMatrix()
     }
-    chase.place(camera, car, rotation, ball, followed, settings, motion, delta)
+    const rig = (shot: number | undefined) => {
+      let chase = chases.get(shot)
+      if (!chase) chases.set(shot, (chase = new Chase()))
+      return chase
+    }
+    rig(followed.shot).place(camera, car, rotation, ball, followed, settings, motion, delta)
+    const left = leaving?.(leftCar, leftRotation, leftBall)
+    if (left) {
+      ghost.fov = camera.fov
+      ghost.aspect = camera.aspect
+      rig(left.target.shot).place(ghost, leftCar, leftRotation, leftBall, left.target, settings, motion, delta)
+      // Ease in and out (smootherstep): no jolt leaving the old car nor arriving at the new one.
+      const w = left.weight
+      const eased = w * w * w * (w * (w * 6 - 15) + 10)
+      camera.position.lerpVectors(ghost.position, camera.position, eased)
+      // From a copy: slerpQuaternions copies its first argument into the camera's own before reading the second.
+      camera.quaternion.copy(arrived.copy(camera.quaternion)).slerpQuaternions(ghost.quaternion, arrived, eased)
+      camera.updateMatrixWorld()
+    }
+    // Only the rigs in use stay.
+    for (const shot of chases.keys()) if (shot !== followed.shot && shot !== left?.target.shot) chases.delete(shot)
   })
 
   return null
