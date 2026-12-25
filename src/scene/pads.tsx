@@ -1,10 +1,35 @@
 import { useFrame, type ThreeEvent } from "@react-three/fiber"
 import { useRef, type Ref } from "react"
-import { AdditiveBlending, type Group } from "three"
+import { AdditiveBlending, CanvasTexture, type Group } from "three"
 import type { Playback } from "../playback"
 import type { Pad, Replay } from "../replay/model"
 
 const BOOST = "#ffb02e"
+
+let mask: CanvasTexture | undefined
+
+/** One shared mask: bright core, collector segments and a thin outer rim. */
+function padMask() {
+  if (mask) return mask
+  const canvas = document.createElement("canvas")
+  canvas.width = canvas.height = 128
+  const g = canvas.getContext("2d")!
+  g.fillStyle = "#171717"
+  g.fillRect(0, 0, 128, 128)
+  g.strokeStyle = "#ffffff"
+  for (const [radius, width, segments] of [[15, 30, 1], [44, 14, 6], [61, 4, 1]]) {
+    g.lineWidth = width
+    for (let i = 0; i < segments; i++) {
+      const angle = 2 * Math.PI / segments
+      g.beginPath()
+      g.arc(64, 64, radius, i * angle, (i + 1) * angle - (segments === 1 ? 0 : 0.13))
+      g.stroke()
+    }
+  }
+  mask = new CanvasTexture(canvas)
+  mask.anisotropy = 4
+  return mask
+}
 
 /** The 34 boost pads, dimmed while taken. */
 export function Pads({ replay, playback }: { replay: Replay; playback: Playback }) {
@@ -32,7 +57,7 @@ export function PadMarker({ at, big, up = true, ref, onClick }: { at: [number, n
     <group ref={ref} position={[at[0], 0.02, at[1]]} onClick={onClick}>
       <mesh rotation-x={-Math.PI / 2}>
         <circleGeometry args={[big ? 1.6 : 0.8, 32]} />
-        <meshBasicMaterial color={BOOST} transparent opacity={up ? 0.9 : 0.2} blending={AdditiveBlending} depthWrite={false} />
+        <meshBasicMaterial color={BOOST} alphaMap={padMask()} transparent opacity={up ? 0.9 : 0.2} blending={AdditiveBlending} depthWrite={false} />
       </mesh>
       {big && (
         <mesh position-y={1} visible={up}>

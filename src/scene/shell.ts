@@ -82,8 +82,8 @@ function wallRows(loop: Sample[]): Point[][] {
   ]
   for (let k = 1; k <= STRIPS; k++) {
     const angle = (k / STRIPS) * (Math.PI / 2)
-    const out = TOP * (1 - Math.sin(angle))
-    const down = TOP * (1 - Math.cos(angle))
+    const out = TOP * (1 - Math.cos(angle))
+    const down = TOP * (1 - Math.sin(angle))
     rows.push(ring.map((s, i) => ({ at: [s.x + s.nx * out, s.y + s.ny * out, HEIGHT - down], u: u[i], v: (HEIGHT - TOP + TOP * angle) / 100 })))
   }
   return rows
@@ -102,10 +102,12 @@ export interface Shell {
 
 export function arenaShell(alpha: (height: number) => number): Shell {
   const { strips, loop } = outline()
+  // Wind every ramp towards the pitch. A chase camera outside the glass can then see through the back.
+  const posts = postPaths().map((path) => path[0].x * path[0].y < 0 ? path.reverse() : path)
   const scene = (x: number, y: number, z: number): [number, number, number] => [x / 100, z / 100, y / 100]
   const ring = [...loop, loop[0]]
   return {
-    ramps: [...strips, ...postPaths()].map((path) => surface(rampRows(path))),
+    ramps: [...strips, ...posts].map((path) => surface(rampRows(path))),
     walls: surface(wallRows(loop), alpha),
     floor: loop.map((s) => [s.x / 100, s.y / 100]),
     lines: {
