@@ -57,15 +57,16 @@ const vertex = /* glsl */ `
     float i = floor(id * 0.5);
     vec3 p = outlet * vec3(1.0, 1.0, side);
     float size;
+    float streak = 0.0;
     float reach = 1.0 + 0.68 * thrust;
     if (i < 28.0) {
       float t = i / 28.0;
-      float wave = 27.0 * t - 43.0 * clock + side;
+      float wave = 24.0 * t - 38.0 * clock + side;
       float flicker = sin(wave) + 0.45 * sin(1.6 * wave);
       p.x -= t * reach;
-      p.yz += t * vec2(0.022 * flicker, 0.03 * sin(wave * 0.7));
+      p.yz += t * vec2(0.014 * flicker, 0.024 * sin(wave * 0.7));
       size = (0.21 + 0.13 * sin(3.14 * t) + 0.038 * flicker) * (1.0 - 0.67 * t);
-      heat = mix(vec3(2.8, 1.55, 0.58), vec3(1.4, 0.19, 0.018), smoothstep(0.0, 0.42, t));
+      heat = mix(vec3(2.8, 1.55, 0.58), vec3(1.4, 0.19, 0.018), smoothstep(0.0, 0.5, t));
       heat *= (1.0 - t) * (1.0 + 0.18 * flicker);
     } else {
       float seed = fract(id * 0.618034);
@@ -73,11 +74,20 @@ const vertex = /* glsl */ `
       p.x -= t * (reach + 0.6);
       p.yz += (0.04 + 0.22 * t) * vec2(sin(id * 4.7), cos(id * 7.3));
       heat = vec3(3.5, 1.28, 0.18) * (1.0 - t);
-      size = 0.025 + 0.035 * seed;
+      size = 0.018 + 0.022 * seed;
+      streak = (0.05 + thrust * 0.18) * (0.4 + seed);
     }
     disc = position.xy * 2.0;
     vec4 view = modelViewMatrix * vec4(p, 1.0);
-    view.xy += position.xy * size;
+    // Stretch the sparks along the jet as seen from this camera.
+    vec2 axis = modelViewMatrix[0].xy;
+    if (streak > 0.0 && length(axis) > 0.001) {
+      vec2 tangent = normalize(axis);
+      view.xy += tangent * position.x * (size + streak * length(axis));
+      view.xy += vec2(-tangent.y, tangent.x) * position.y * size;
+    } else {
+      view.xy += position.xy * size;
+    }
     gl_Position = projectionMatrix * view;
   }
 `
