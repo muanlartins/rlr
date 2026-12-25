@@ -8,6 +8,7 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "models": "node tools/models.mjs",
+    "extract": "python3 tools/rl/extract.py",
     "techniques": "tools/techniques/run.sh",
     "flights": "tools/rotation/run.sh",
     "marks": "tools/rotation/marks.sh",

@@ -1,16 +1,17 @@
-// Builds public/models from the source models (see README for where to get them).
+// Builds public/models from the source models in assets-src (see tools/rl/extract.py,
+// which builds the cars, ball and boost textures from Rocket League's own game files
+// with UE Viewer).
 // Cars keep their wheels as separate nodes, so the player can spin and steer them.
-// The stadium loses its textures (we paint it ourselves) and its pitch (we draw an
-// exact one), and its thousands of parts are merged into one mesh per material.
+// The stadium (Champions Field, repainted, pitch removed) is built from
+// assets-src/champions_field.glb when present; otherwise the committed glb stays.
 import { NodeIO } from "@gltf-transform/core"
 import { ALL_EXTENSIONS } from "@gltf-transform/extensions"
 import { dedup, flatten, join, meshopt, prune, simplify, textureCompress, weld } from "@gltf-transform/functions"
 import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from "meshoptimizer"
-import { copyFileSync } from "node:fs"
-import { homedir } from "node:os"
+import { existsSync, mkdirSync, readdirSync } from "node:fs"
 import sharp from "sharp"
 
-const SOURCE = "assets-src"
+const SRC = "assets-src"
 const OUT = "public/models"
 
 /** Parts of the stadium model that make up its pitch, replaced by our own. */
@@ -22,18 +23,34 @@ const io = new NodeIO()
   .registerExtensions(ALL_EXTENSIONS)
   .registerDependencies({ "meshopt.encoder": MeshoptEncoder, "meshopt.decoder": MeshoptDecoder })
 
-async function car(source, name) {
-  const doc = await io.read(source)
+async function car(name) {
+  const doc = await io.read(`${SRC}/${name}.glb`)
   await doc.transform(
     dedup(),
     prune(),
-    textureCompress({ encoder: sharp, targetFormat: "webp", resize: [1024, 1024] }),
+    textureCompress({ encoder: sharp, targetFormat: "webp", resize: [2048, 2048], quality: 90 }),
     meshopt({ encoder: MeshoptEncoder, level: "medium" }),
   )
   await io.write(`${OUT}/${name}.glb`, doc)
 }
 
-async function stadium(source, name) {
+async function ball() {
+  const doc = await io.read(`${SRC}/ball.glb`)
+  await doc.transform(
+    dedup(),
+    prune(),
+    textureCompress({ encoder: sharp, targetFormat: "webp", resize: [2048, 2048], quality: 90 }),
+    meshopt({ encoder: MeshoptEncoder, level: "medium" }),
+  )
+  await io.write(`${OUT}/ball.glb`, doc)
+}
+
+async function stadium() {
+  const source = `${SRC}/champions_field.glb`
+  if (!existsSync(source)) {
+    console.log("stadium: assets-src/champions_field.glb absent, keeping public/models/stadium.glb")
+    return
+  }
   const doc = await io.read(source)
   const root = doc.getRoot()
   for (const texture of root.listTextures()) texture.dispose()
@@ -50,10 +67,20 @@ async function stadium(source, name) {
     prune(),
     meshopt({ encoder: MeshoptEncoder, level: "medium" }),
   )
-  await io.write(`${OUT}/${name}.glb`, doc)
+  await io.write(`${OUT}/stadium.glb`, doc)
 }
 
-await car(`${homedir()}/repos/losfeld-visualizer/assets/octane.glb`, "octane")
-await car(`${SOURCE}/fennec.glb`, "fennec")
-await stadium(`${SOURCE}/champions_field.glb`, "stadium")
-copyFileSync(`${homedir()}/repos/muanlartins/public/models/ball.glb`, `${OUT}/ball.glb`)
+mkdirSync(OUT, { recursive: true })
+await car("octane")
+await car("fennec")
+await ball()
+await stadium()
+
+// Extra textures the viewer reads directly (paint masks, boost noise).
+const extras = `${SRC}/textures`
+if (existsSync(extras)) {
+  for (const file of readdirSync(extras)) {
+    if (!file.endsWith(".webp")) continue
+    await sharp(`${extras}/${file}`).webp({ quality: 92 }).toFile(`${OUT}/${file}`)
+  }
+}

@@ -1,11 +1,14 @@
+import { useTexture } from "@react-three/drei"
 import { useMemo, type Ref } from "react"
-import { AdditiveBlending, InstancedBufferGeometry, Mesh, PlaneGeometry, ShaderMaterial } from "three"
+import { AdditiveBlending, InstancedBufferGeometry, Mesh, NoColorSpace, PlaneGeometry, RepeatWrapping, ShaderMaterial } from "three"
 import type { Body } from "../replay/model"
 
-// Exhaust outlets measured in each fitted model's local axes, relative to the centre of mass.
+const CLOUD = `${import.meta.env.BASE_URL}models/boost_cloud.webp`
+
+// Exhaust outlets measured from the game's boost meshes, in car-local axes relative to the centre of mass.
 const outlets = {
-  octane: [-0.36, 0.08, 0.123],
-  fennec: [-0.43, 0.05, 0.106],
+  octane: [-0.466, 0.143, 0.089],
+  fennec: [-0.551, 0.019, 0.052],
 }
 
 export type ExhaustMesh = Mesh<InstancedBufferGeometry, ShaderMaterial>
@@ -31,7 +34,13 @@ export function Exhaust({ body, ref }: { body: Body; ref: Ref<ExhaustMesh> }) {
     geometry.instanceCount = 2 * 40
     return geometry
   }, [])
-  const uniforms = useMemo(() => ({ clock: { value: 0 }, thrust: { value: 0 }, outlet: { value: outlets[body] } }), [body])
+  const cloud = useTexture(CLOUD)
+  useMemo(() => {
+    cloud.wrapS = cloud.wrapT = RepeatWrapping
+    cloud.colorSpace = NoColorSpace
+    cloud.needsUpdate = true
+  }, [cloud])
+  const uniforms = useMemo(() => ({ clock: { value: 0 }, thrust: { value: 0 }, outlet: { value: outlets[body] }, cloud: { value: cloud } }), [body, cloud])
   return (
     <mesh ref={ref} geometry={geometry} frustumCulled={false} renderOrder={3}>
       <shaderMaterial
@@ -51,6 +60,7 @@ const vertex = /* glsl */ `
   uniform vec3 outlet;
   varying vec2 disc;
   varying vec3 heat;
+  varying vec2 cloudUv;
   void main() {
     float id = float(gl_InstanceID);
     float side = mod(id, 2.0) * 2.0 - 1.0;
@@ -78,6 +88,7 @@ const vertex = /* glsl */ `
       streak = (0.05 + thrust * 0.18) * (0.4 + seed);
     }
     disc = position.xy * 2.0;
+    cloudUv = disc * 0.5 + vec2(clock * 0.9 + side * 0.31, clock * 1.3 + id * 0.17);
     vec4 view = modelViewMatrix * vec4(p, 1.0);
     // Stretch the sparks along the jet as seen from this camera.
     vec2 axis = modelViewMatrix[0].xy;
@@ -93,12 +104,17 @@ const vertex = /* glsl */ `
 `
 
 const fragment = /* glsl */ `
+  uniform sampler2D cloud;
   varying vec2 disc;
   varying vec3 heat;
+  varying vec2 cloudUv;
   void main() {
     float r = max(0.0, 1.0 - dot(disc, disc));
-    gl_FragColor = vec4(heat, r * r * r * 0.64);
+    float n = texture2D(cloud, cloudUv).r;
+    gl_FragColor = vec4(heat * (0.78 + 0.42 * n), r * r * r * mix(0.62, 1.08, n) * 0.64);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
 `
+
+useTexture.preload(CLOUD)

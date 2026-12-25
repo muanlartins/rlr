@@ -1,7 +1,7 @@
-import { useGLTF } from "@react-three/drei"
+import { useGLTF, useTexture } from "@react-three/drei"
 import { useFrame } from "@react-three/fiber"
 import { useMemo, useRef } from "react"
-import { Box3, Group, MathUtils, Vector3, type Mesh, type MeshStandardMaterial, type Object3D } from "three"
+import { Box3, Color, Group, MathUtils, NoColorSpace, Vector3, type Mesh, type MeshStandardMaterial, type Object3D, type Texture } from "three"
 import type { Body, Car as CarData, Replay } from "../replay/model"
 import { BOOSTING } from "../replay/model"
 import { momentAt, poseAt, type Moment } from "../replay/sample"
@@ -15,13 +15,18 @@ const MODELS: Record<Body, string> = {
   octane: `${import.meta.env.BASE_URL}models/octane.glb`,
   fennec: `${import.meta.env.BASE_URL}models/fennec.glb`,
 }
+/** Paint masks from the game: red is the primary paint, blue the secondary. */
+const MASKS: Record<Body, string> = {
+  octane: `${import.meta.env.BASE_URL}models/octane_mask.webp`,
+  fennec: `${import.meta.env.BASE_URL}models/fennec_mask.webp`,
+}
 
 /**
  * Where the model sits on the replay's car position (the centre of mass):
- * the Octane hitbox (which the Fennec shares) is 1.18 m long and centred
- * 0.14 m ahead of it, and its wheels touch the floor 0.17 m below it.
+ * the game's meshes are already in metres at the game's scale, so they only
+ * need centring on the Octane hitbox (shared by the Fennec, centred 0.14 m
+ * ahead of the centre of mass) and resting its wheels 0.17 m below it.
  */
-const LENGTH = 1.18
 const AHEAD = 0.1388
 export const RIDE = 0.1701
 const velocity = new Vector3()
@@ -69,7 +74,15 @@ export function useReplayWheels(car: CarData, replay: Replay, wheels: ReturnType
 /** A copy of a body's model of its own, painted for `team`, its wheels free to turn. */
 export function useCarModel(body: Body, team: 0 | 1) {
   const { scene } = useGLTF(MODELS[body])
-  return useMemo(() => build(scene, team), [scene, team])
+  const masks = useTexture([MASKS.octane, MASKS.fennec])
+  useMemo(() => {
+    for (const mask of masks) {
+      mask.flipY = false
+      mask.colorSpace = NoColorSpace
+      mask.needsUpdate = true
+    }
+  }, [masks])
+  return useMemo(() => build(scene, team, MASKS[body] === MASKS.octane ? masks[0] : masks[1]), [scene, team, masks])
 }
 
 /**
@@ -77,23 +90,49 @@ export function useCarModel(body: Body, team: 0 | 1) {
  * centre of mass, painted in the team colour, with each wheel hung on a
  * steering pivot and a spinning one.
  */
-function build(scene: Object3D, team: 0 | 1) {
+function build(scene: Object3D, team: 0 | 1, mask: Texture) {
   const car = scene.clone(true)
   const box = new Box3().setFromObject(car)
-  const size = box.getSize(new Vector3())
   const centre = box.getCenter(new Vector3())
-  const scale = LENGTH / size.x
   const model = new Group()
-  model.scale.setScalar(scale)
-  model.position.set(AHEAD - centre.x * scale, -RIDE - box.min.y * scale, -centre.z * scale)
+  model.position.set(AHEAD - centre.x, -RIDE - box.min.y, -centre.z)
   model.add(car)
 
+  const primary = new Color(TEAMS[team].color)
+  const secondary = new Color(TEAMS[team].deep)
   car.traverse((part) => {
     const mesh = part as Mesh
     if (!mesh.isMesh) return
     const material = (mesh.material as MeshStandardMaterial).clone()
-    if (/Body/.test(material.name)) material.color.set(TEAMS[team].color)
-    if (material.name === "Paint") material.color.set(TEAMS[team].deep)
+    if (/Body_/.test(material.name) && material.map) {
+      // The body's diffuse is a greyscale shading map; the game's mask says which
+      // panels take the primary and secondary team paint.
+      const uniforms = { uMask: { value: mask }, uPrimary: { value: primary }, uSecondary: { value: secondary } }
+      material.onBeforeCompile = (shader) => {
+        Object.assign(shader.uniforms, uniforms)
+        shader.fragmentShader = shader.fragmentShader
+          .replace("#include <common>", "#include <common>\nuniform sampler2D uMask;\nuniform vec3 uPrimary;\nuniform vec3 uSecondary;")
+          .replace(
+            "#include <map_fragment>",
+            `#include <map_fragment>
+            vec3 paintMask = texture2D(uMask, vMapUv).rgb;
+            float primaryW = smoothstep(0.25, 0.7, paintMask.r);
+            float secondaryW = smoothstep(0.25, 0.7, paintMask.b);
+            float lightW = smoothstep(0.45, 0.85, paintMask.g) * primaryW;
+            float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+            vec3 paint = mix(uSecondary, uPrimary, clamp(primaryW - secondaryW, 0.0, 1.0));
+            paint = mix(paint, vec3(1.0, 0.86, 0.45), clamp(lightW, 0.0, 1.0));
+            vec3 painted = paint * (0.45 + 1.35 * lum);
+            float paintAmount = clamp(primaryW + secondaryW, 0.0, 1.0);
+            diffuseColor.rgb = mix(diffuseColor.rgb, painted, paintAmount);`,
+          )
+      }
+      material.customProgramCacheKey = () => "rlr-painted-body"
+      material.color.set("#ffffff")
+    } else if (/Chassis/.test(material.name)) {
+      material.envMapIntensity = 1.1
+      if (material.emissiveMap) material.emissiveIntensity = 1.6
+    }
     mesh.material = material
     mesh.castShadow = true
   })
@@ -102,3 +141,4 @@ function build(scene: Object3D, team: 0 | 1) {
 }
 
 for (const url of Object.values(MODELS)) useGLTF.preload(url)
+for (const url of Object.values(MASKS)) useTexture.preload(url)

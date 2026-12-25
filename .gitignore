@@ -9,3 +9,4 @@ physics/.obj
 tools/techniques/out/
 tsconfig.tsbuildinfo
 tools/rotation/out/
+__pycache__

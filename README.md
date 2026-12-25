@@ -191,14 +191,33 @@ analógico não são conhecidos (aceleração e direção são).
 [boxcars](https://github.com/nickbabcock/boxcars)) lê o arquivo, num web
 worker, e tudo o que aparece aqui vem dele.
 
+## Modelos
+
+Os modelos do Octane e do Fennec (com as rodas OEM e as máscaras de pintura dos
+times), da bola e a textura de nuvem do boost vêm dos arquivos do próprio jogo
+(`TAGame/CookedPCConsole/*.upk`). Para refazê-los a partir da sua instalação:
+
+```sh
+pnpm extract   # lê os .upk com o UE Viewer (UModel) e monta assets-src/
+pnpm models    # comprime assets-src/ para public/models/
+```
+
+`tools/rl/` tem o leitor dos pacotes (cabeçalho cifrado, tabela de chunks,
+componentes e materiais), o ajuste da tabela de chunks para o UE Viewer e a
+montagem dos GLBs; `assets-src/` fica fora do repositório, os modelos prontos
+em `public/models/` ficam versionados. É preciso ter o Rocket League instalado
+e o `umodel_64.exe` em `tools/_umodel/win32/` (ou passar `--umodel`).
+`python3 tools/rl/extract.py --stadium` também extrai o Champions Field do jogo
+para `assets-src/stadium-game.glb`, mas ele é só para inspeção: a arena do site
+continua o estádio repintado com o campo HD desenhado (`scene/pitch.tsx`).
+
 ## Créditos
 
-- Modelos do Octane, do Fennec e da bola por [Jako](https://sketchfab.com/fairlight51),
-  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/):
-  [Octane](https://sketchfab.com/3d-models/octane-rocket-league-car-9910f0a5d158425bbc7deb60c7a81f69),
-  [Fennec](https://sketchfab.com/3d-models/fennec-rocket-league-car-5b43b50b6eeb4a12a29671df3418f57a),
-  [bola](https://sketchfab.com/3d-models/ball-rocket-league-2c8911aa1dcd4c53bad842f2d354dfe2).
-- Estádio: [Champions Field](https://sketchfab.com/3d-models/champions-field-rocket-league-stadium-6ea5ee0502ae432fbac3a4f8aaab61a5)
+- Modelos do Octane, do Fennec, da bola, rodas, texturas de pintura e nuvem do
+  boost: arquivos do Rocket League (Psyonix/Epic Games), extraídos da instalação
+  do jogo com o [UE Viewer](https://www.gildor.org/projects/umodel) (MIT) e
+  convertidos por `tools/rl/`.
+- Estádio (fundos e arquibancadas): [Champions Field](https://sketchfab.com/3d-models/champions-field-rocket-league-stadium-6ea5ee0502ae432fbac3a4f8aaab61a5)
   por Prabhu Ram, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/),
   repintado, e com o campo trocado por um desenhado nas medidas do jogo.
 - Leitura dos replays: [subtr-actor](https://github.com/rlrml/subtr-actor) e
