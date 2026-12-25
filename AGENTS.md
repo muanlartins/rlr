@@ -80,6 +80,12 @@ the game's. Read `README.md` for what it does and the credits.
 - **The lower stands** (`scene/stands.tsx`) fill the gap between the glass and the stadium model. The seats,
   fascia and floodlights use two draws. The floor has a tiled grass bump map and pad sockets at the standard
   positions. The shell faces inwards so it never hides the car from a camera just outside it.
+- **HD turf and shadows** (Luan, 2026-12-25: "deixar HD como o jogo"): the floor's paint is drawn at 32 px/m (a line is
+  8 px; ~46 MB with mipmaps) at the GPU's highest anisotropy; the blades are generated (`grass()` in `pitch.tsx`,
+  1024 px per 2 m, 2 mm a pixel) into a normal map and a greyscale laid on as `detailed`'s `fibres`; the coarse grain
+  that made blotches is faint now; the turf's environment reflection is at 0.35 (at full it washed out at grazing
+  angles). The sun's shadow (`Sun` in `arena.tsx`, 4096) covers only where the camera looks, ±22 m near the floor
+  (~1 cm a texel) widening to ±75 m from high up, moved by whole texels so it doesn't crawl.
 - **Touches as drawn** (Luan, 2026-12-25: "parece que o carro atingiu a bola mas não atingiu"). A replay's ball and
   car snapshots aren't taken at one moment, so at a touch the ball often left with the car's hitbox 10–80 cm away
   (median 6 and 21 cm on two replays). `replay/contact.ts` (`meetAtTouches`, after `smoothReplay`) finds each touch,

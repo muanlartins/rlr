@@ -1,4 +1,4 @@
-import type { MeshStandardMaterial } from "three"
+import type { MeshStandardMaterial, Texture } from "three"
 import { BACK } from "./field"
 
 /** How a surface is broken up: the size of its grain (m), how much it moves the colour and the roughness. */
@@ -14,6 +14,11 @@ export interface Detail {
    * pitch and darkens seen the other, as grass does. How strong, 0 for none.
    */
   sheen?: number
+  /**
+   * A tileable greyscale texture laid flat in world space (x, z), one tile every `every` metres, moving the colour by
+   * `amount` like the grain: the turf's blades, so it reads fibre by fibre up close.
+   */
+  fibres?: { map: Texture; every: number; amount: number }
 }
 
 /** The floor's stripes, as many as the floor's paint has (`drawMarkings` in `pitch.tsx`). */
@@ -30,6 +35,11 @@ export function detailed<T extends MeshStandardMaterial>(material: T, detail: De
     shader.uniforms.detailAmount = { value: detail.amount }
     shader.uniforms.detailRough = { value: detail.rough ?? 0 }
     shader.uniforms.detailSheen = { value: detail.sheen ?? 0 }
+    if (detail.fibres) {
+      shader.uniforms.detailFibres = { value: detail.fibres.map }
+      shader.uniforms.detailFibreScale = { value: 1 / detail.fibres.every }
+      shader.uniforms.detailFibreAmount = { value: detail.fibres.amount }
+    }
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vDetailWorld;\nvarying vec3 vDetailNormal;")
       .replace(
@@ -45,6 +55,7 @@ export function detailed<T extends MeshStandardMaterial>(material: T, detail: De
         varying vec3 vDetailWorld;
         varying vec3 vDetailNormal;
         uniform float detailScale, detailAmount, detailRough, detailSheen;
+        ${detail.fibres ? "uniform sampler2D detailFibres; uniform float detailFibreScale, detailFibreAmount;" : ""}
         // Without sin(): its precision gives out at the stadium's size, and the grain turned to blocks.
         float detailHash(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
         float detailNoise(vec3 p) {
@@ -68,6 +79,7 @@ export function detailed<T extends MeshStandardMaterial>(material: T, detail: De
         `#include <color_fragment>
         float detailN = detailGrain(vDetailWorld * detailScale);
         diffuseColor.rgb *= 1.0 + detailAmount * (detailN - 0.5) * 2.0;
+        ${detail.fibres ? "diffuseColor.rgb *= 1.0 + detailFibreAmount * (texture2D(detailFibres, vDetailWorld.xz * detailFibreScale).r - 0.5) * 2.0;" : ""}
         if (detailSheen > 0.0) {
           float stripe = floor((vDetailWorld.z + ${BACK.toFixed(3)}) / ${((2 * BACK) / STRIPES).toFixed(4)});
           float mown = mod(stripe, 2.0) < 1.0 ? 1.0 : -1.0;
@@ -82,6 +94,6 @@ export function detailed<T extends MeshStandardMaterial>(material: T, detail: De
       )
   }
   // One program for every detailed material; their numbers are uniforms.
-  material.customProgramCacheKey = () => `rlr-detail-${(detail.sheen ?? 0) > 0}`
+  material.customProgramCacheKey = () => `rlr-detail-${(detail.sheen ?? 0) > 0}-${!!detail.fibres}`
   return material
 }
