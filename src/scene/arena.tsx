@@ -1,11 +1,63 @@
 import { Environment, Lightformer } from "@react-three/drei"
-import { Canvas } from "@react-three/fiber"
-import { Suspense, type ReactNode } from "react"
+import { Canvas, useFrame } from "@react-three/fiber"
+import { Suspense, useRef, type ReactNode } from "react"
+import { MathUtils, Vector3, type DirectionalLight } from "three"
 import { Look } from "./look"
 import { Pitch } from "./pitch"
 import { Sky } from "./sky"
 import { Stadium } from "./stadium"
 import { Stands } from "./stands"
+
+/** Where the sun comes from (towards it, from the point it lights). */
+const SUN = new Vector3(40, 80, 20).normalize()
+/** The shadow map's side (texels). */
+const SHADOW_MAP = 4096
+const forward = new Vector3()
+const focus = new Vector3()
+
+/**
+ * The light the shadows come from. Its shadow covers only what the camera is looking at, re-centred each frame: the
+ * whole pitch at 2048 texels was 7 cm a texel, and the cars' shadows came out in steps (Luan, 2026-12-25: "HD como o
+ * jogo"). Near the floor it's ±22 m, ~1 cm a texel; from high up it widens to the whole pitch. Its centre moves by whole
+ * texels so the shadows don't crawl as the camera moves.
+ */
+function Sun() {
+  const light = useRef<DirectionalLight>(null)
+  useFrame(({ camera }) => {
+    const sun = light.current
+    if (!sun) return
+    camera.getWorldDirection(forward)
+    // Where the view meets the floor, or 30 m ahead when it looks up; kept on the pitch.
+    const along = forward.y < -0.05 ? Math.min(60, camera.position.y / -forward.y) : 30
+    focus.copy(camera.position).addScaledVector(forward, along)
+    focus.set(MathUtils.clamp(focus.x, -45, 45), 0, MathUtils.clamp(focus.z, -60, 60))
+    const half = MathUtils.clamp(camera.position.distanceTo(focus) * 0.7 + 12, 22, 75)
+    const texel = (2 * half) / SHADOW_MAP
+    focus.x = Math.round(focus.x / texel) * texel
+    focus.z = Math.round(focus.z / texel) * texel
+    sun.target.position.copy(focus)
+    sun.target.updateMatrixWorld()
+    sun.position.copy(focus).addScaledVector(SUN, 120)
+    const shadow = sun.shadow.camera
+    if (shadow.right !== half) {
+      shadow.left = shadow.bottom = -half
+      shadow.right = shadow.top = half
+      shadow.updateProjectionMatrix()
+    }
+  })
+  return (
+    <directionalLight
+      ref={light}
+      intensity={1.6}
+      castShadow
+      shadow-mapSize={[SHADOW_MAP, SHADOW_MAP]}
+      shadow-bias={-0.0003}
+      shadow-normalBias={0.02}
+    >
+      <orthographicCamera attach="shadow-camera" args={[-30, 30, 30, -30, 1, 260]} />
+    </directionalLight>
+  )
+}
 
 /** The lit stadium and pitch, with whatever goes on it as children. */
 export function Arena({ children, onMissed }: { children: ReactNode; onMissed?: () => void }) {
@@ -21,9 +73,7 @@ export function Arena({ children, onMissed }: { children: ReactNode; onMissed?: 
       {/* Close enough to dim the far end of the pitch a little and the stands more: the depth the eye reads. */}
       <fog attach="fog" args={["#050a1a", 60, 330]} />
       <hemisphereLight args={["#c9d6ff", "#0b1430", 0.6]} />
-      <directionalLight position={[40, 80, 20]} intensity={1.6} castShadow shadow-mapSize={[2048, 2048]}>
-        <orthographicCamera attach="shadow-camera" args={[-70, 70, 70, -70, 1, 200]} />
-      </directionalLight>
+      <Sun />
       <Environment resolution={256}>
         <Lightformer form="rect" intensity={2} position={[0, 30, 0]} rotation-x={Math.PI / 2} scale={[80, 100, 1]} />
         <Lightformer form="rect" color="#85a7ff" intensity={1.5} position={[-60, 10, 0]} rotation-y={Math.PI / 2} scale={[100, 10, 1]} />

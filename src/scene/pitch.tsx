@@ -1,6 +1,7 @@
 import { Line } from "@react-three/drei"
+import { useThree } from "@react-three/fiber"
 import { useMemo } from "react"
-import { CanvasTexture, DoubleSide, MeshStandardMaterial, RepeatWrapping, Shape, SRGBColorSpace } from "three"
+import { CanvasTexture, DataTexture, DoubleSide, MeshStandardMaterial, RepeatWrapping, RGBAFormat, Shape, SRGBColorSpace, Vector2 } from "three"
 import { detailed } from "./detail"
 import { BACK, CEILING, GOAL, PADS, SIDE, TEAMS } from "./field"
 import { glow } from "./look"
@@ -20,11 +21,21 @@ const shell = () => (made ??= arenaShell(wallAlpha))
  */
 export function Pitch() {
   const floor = useMemo(() => new Shape(shell().floor.map(([x, z]) => ({ x, y: -z }) as never)), [])
-  const markings = useMemo(drawMarkings, [])
-  const blades = useMemo(grass, [])
-  // Turf: a fine grain over the paint, and the stripes catching the light by which way they were mown.
+  const sharpest = useThree((state) => state.gl.capabilities.getMaxAnisotropy())
+  const markings = useMemo(() => drawMarkings(sharpest), [sharpest])
+  const blades = useMemo(() => grass(sharpest), [sharpest])
+  // Turf: blades in relief (a normal map) and in colour, fibre by fibre; a faint grain over the paint so the stripes
+  // aren't flat; and the stripes catching the light by which way they were mown. Grass hardly mirrors anything: at full
+  // strength the environment's reflection washed the turf out to a pale teal at grazing angles.
   const turf = useMemo(
-    () => detailed(new MeshStandardMaterial({ map: markings, bumpMap: blades, bumpScale: 0.0025, roughness: 0.84 }), { scale: 0.14, amount: 0.32, rough: 0.1, sheen: 0.09 }),
+    () =>
+      detailed(new MeshStandardMaterial({ map: markings, normalMap: blades.normal, normalScale: new Vector2(0.9, 0.9), roughness: 0.92, envMapIntensity: 0.35 }), {
+        scale: 0.6,
+        amount: 0.07,
+        rough: 0.06,
+        sheen: 0.09,
+        fibres: { map: blades.colour, every: GRASS_TILE, amount: 0.32 },
+      }),
     [markings, blades],
   )
 
@@ -168,8 +179,9 @@ function lattice({ every, line, width, fill }: { every: number; line: string; wi
  * The floor's paint, drawn on a canvas that spans the pitch: mown stripes,
  * each half washed in its team's colour, and the lines.
  */
-function drawMarkings() {
-  const scale = 20 // pixels per metre
+function drawMarkings(anisotropy: number) {
+  // Sharp lines up close (a 25 cm line is 8 pixels): ~2600 × 3300, ~46 MB on the GPU with its mipmaps.
+  const scale = 32 // pixels per metre
   const [width, height] = [SIDE * 2 * scale, BACK * 2 * scale]
   const canvas = document.createElement("canvas")
   canvas.width = width
@@ -270,41 +282,80 @@ function drawMarkings() {
 
   const texture = new CanvasTexture(canvas)
   texture.colorSpace = SRGBColorSpace
-  texture.anisotropy = 8
+  texture.anisotropy = anisotropy
   // The floor's UVs are its own x and -z in metres; fit the canvas over them.
   texture.repeat.set(1 / (SIDE * 2), 1 / (BACK * 2))
   texture.offset.set(0.5, 0.5)
   return texture
 }
 
-/** A small, tileable height field. Mipmaps let the short fibres disappear with distance. */
-function grass() {
+/** The turf's blades repeat every this many metres. */
+const GRASS_TILE = 2
+
+/**
+ * The turf's blades, tileable every GRASS_TILE metres at 2 mm a pixel: thousands of short strokes, each a blade leaning
+ * its own way, drawn as heights; turned into a normal map (the relief the light catches) and a greyscale colour
+ * (light tips, dark roots) for `detailed`'s fibres. Mipmapped, so the blades blend into an even tone with distance
+ * instead of shimmering.
+ */
+function grass(anisotropy: number) {
+  const size = 1024
   const canvas = document.createElement("canvas")
-  canvas.width = canvas.height = 512
-  const g = canvas.getContext("2d")!
+  canvas.width = canvas.height = size
+  const g = canvas.getContext("2d", { willReadFrequently: true })!
   let seed = 378
-  const random = () => ((seed = (1664525 * seed + 1013904223) >>> 0) / 4294967296)
-  g.fillStyle = "#666"
-  g.fillRect(0, 0, 512, 512)
-  g.lineWidth = 1.5
-  for (let i = 0; i < 42000; i++) {
-    const x = random() * 512, y = random() * 512
-    const dx = random() * 6 - 3, dy = random() * 5 + 2
-    g.strokeStyle = random() > 0.5 ? "#cecece" : "#303030"
-    g.beginPath()
-    g.moveTo(x, y)
-    g.lineTo(x + dx, y + dy)
-    if (x < 3 || x > 509 || y > 505) {
-      const u = x < 3 ? x + 512 : x > 509 ? x - 512 : x
-      const v = y > 505 ? y - 512 : y
-      g.moveTo(u, v)
-      g.lineTo(u + dx, v + dy)
+  const random = () => (seed = (1664525 * seed + 1013904223) >>> 0) / 4294967296
+  g.fillStyle = "#555"
+  g.fillRect(0, 0, size, size)
+  g.lineCap = "round"
+  for (let i = 0; i < 90000; i++) {
+    const x = random() * size
+    const y = random() * size
+    // A blade 1–2.5 cm long, mostly upright on the picture (leaning along the mown stripes), 2–3 mm wide.
+    const length = 5 + random() * 8
+    const lean = (random() - 0.5) * 1.1
+    const dx = Math.sin(lean) * length
+    const dy = Math.cos(lean) * length
+    const shade = 90 + random() * 165
+    g.strokeStyle = `rgb(${shade}, ${shade}, ${shade})`
+    g.lineWidth = 1 + random() * 1.3
+    // Drawn again across each edge it crosses, so the tile has no seam.
+    for (const [ox, oy] of [[0, 0], [-size, 0], [size, 0], [0, -size], [0, size]]) {
+      if (ox && (x + ox < -16 || x + ox > size + 16)) continue
+      if (oy && (y + oy < -16 || y + oy > size + 16)) continue
+      g.beginPath()
+      g.moveTo(x + ox, y + oy)
+      g.lineTo(x + ox + dx, y + oy + dy)
+      g.stroke()
     }
-    g.stroke()
   }
-  const texture = new CanvasTexture(canvas)
-  texture.wrapS = texture.wrapT = RepeatWrapping
-  texture.repeat.setScalar(1 / 3)
-  texture.anisotropy = 4
-  return texture
+  const height = g.getImageData(0, 0, size, size).data
+  const at = (x: number, y: number) => height[(((y + size) % size) * size + ((x + size) % size)) * 4] / 255
+  const normals = new Uint8Array(size * size * 4)
+  const strength = 2.2
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) {
+      const nx = (at(x - 1, y) - at(x + 1, y)) * strength
+      const ny = (at(x, y + 1) - at(x, y - 1)) * strength
+      const length = Math.hypot(nx, ny, 1)
+      const i = (y * size + x) * 4
+      normals[i] = ((nx / length) * 0.5 + 0.5) * 255
+      normals[i + 1] = ((ny / length) * 0.5 + 0.5) * 255
+      normals[i + 2] = ((1 / length) * 0.5 + 0.5) * 255
+      normals[i + 3] = 255
+    }
+  const normal = new DataTexture(normals, size, size, RGBAFormat)
+  const colour = new CanvasTexture(canvas)
+  for (const texture of [normal, colour]) {
+    texture.wrapS = texture.wrapT = RepeatWrapping
+    texture.anisotropy = anisotropy
+    texture.generateMipmaps = true
+    texture.needsUpdate = true
+  }
+  // A DataTexture starts unfiltered (Nearest): filter it as the canvas is.
+  normal.minFilter = colour.minFilter
+  normal.magFilter = colour.magFilter
+  // The floor's UVs are in metres.
+  normal.repeat.setScalar(1 / GRASS_TILE)
+  return { normal, colour }
 }
