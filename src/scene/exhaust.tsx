@@ -31,7 +31,7 @@ export function Exhaust({ body, ref }: { body: Body; ref: Ref<ExhaustMesh> }) {
     const geometry = new InstancedBufferGeometry()
     geometry.setIndex(quad.index)
     geometry.setAttribute("position", quad.attributes.position)
-    geometry.instanceCount = 2 * 40
+    geometry.instanceCount = 2 * 50
     return geometry
   }, [])
   const cloud = useTexture(CLOUD)
@@ -68,17 +68,19 @@ const vertex = /* glsl */ `
     vec3 p = outlet * vec3(1.0, 1.0, side);
     float size;
     float streak = 0.0;
-    float reach = 1.0 + 0.68 * thrust;
-    if (i < 28.0) {
-      float t = i / 28.0;
-      float wave = 24.0 * t - 38.0 * clock + side;
-      float flicker = sin(wave) + 0.45 * sin(1.6 * wave);
+    float reach = 1.05 + 0.8 * thrust;
+    if (i < 36.0) {
+      float t = i / 35.0;
+      float wave = 26.0 * t - 44.0 * clock + side * 0.7;
+      float flicker = sin(wave) + 0.45 * sin(1.6 * wave + 0.8);
+      float reach = 0.98 + 0.78 * thrust;
       p.x -= t * reach;
-      p.yz += t * vec2(0.014 * flicker, 0.024 * sin(wave * 0.7));
-      size = (0.21 + 0.13 * sin(3.14 * t) + 0.038 * flicker) * (1.0 - 0.67 * t);
-      heat = mix(vec3(2.8, 1.55, 0.58), vec3(1.4, 0.19, 0.018), smoothstep(0.0, 0.5, t));
-      heat *= (1.0 - t) * (1.0 + 0.18 * flicker);
-    } else {
+      p.yz += t * vec2(0.018 * flicker, 0.03 * sin(wave * 0.7)) * (0.5 + 0.5 * t);
+      size = (0.20 + 0.15 * sin(3.1416 * t) + 0.04 * flicker) * (1.0 - 0.62 * t);
+      vec3 hot = mix(vec3(3.2, 2.25, 1.25), vec3(2.7, 1.15, 0.26), smoothstep(0.0, 0.35, t));
+      heat = mix(hot, vec3(0.95, 0.15, 0.018), smoothstep(0.35, 0.9, t));
+      heat *= (1.0 - 0.85 * t) * (1.0 + 0.2 * flicker);
+    } else if (i < 48.0) {
       float seed = fract(id * 0.618034);
       float t = fract(clock * (3.6 + seed * 2.0) + id * 0.323);
       p.x -= t * (reach + 0.6);
@@ -86,6 +88,11 @@ const vertex = /* glsl */ `
       heat = vec3(3.5, 1.28, 0.18) * (1.0 - t);
       size = 0.018 + 0.022 * seed;
       streak = (0.05 + thrust * 0.18) * (0.4 + seed);
+    } else {
+      // A soft hot glow right at the outlet.
+      float k = i - 48.0;
+      size = k < 0.5 ? 0.40 + 0.10 * thrust : 0.66 + 0.16 * thrust;
+      heat = vec3(2.6, 1.55, 0.62) * (k < 0.5 ? 0.9 : 0.42) * (0.75 + 0.35 * thrust);
     }
     disc = position.xy * 2.0;
     cloudUv = disc * 0.5 + vec2(clock * 0.9 + side * 0.31, clock * 1.3 + id * 0.17);
