@@ -28,7 +28,7 @@ interface PlayerInfo {
   remote_id: object
   name: string
   car_body_id?: number | null
-  camera_settings?: { fov: number; height: number; angle: number; distance: number; stiffness: number; swivel_speed: number } | null
+  camera_settings?: { fov: number; height: number; angle: number; distance: number; stiffness: number; swivel_speed: number; transition_speed?: number } | null
 }
 interface Parsed {
   frame_data: {
@@ -86,7 +86,7 @@ function convert(parsed: Parsed, file: string): Replay {
       name: info.name,
       team: info.team,
       body: BODIES[info.car_body_id ?? 23] ?? "octane",
-      camera: info.camera_settings ? { ...info.camera_settings, swivel: info.camera_settings.swivel_speed } : undefined,
+      camera: info.camera_settings ? { ...info.camera_settings, swivel: info.camera_settings.swivel_speed, transition: info.camera_settings.transition_speed } : undefined,
       boost: new Float32Array(count),
       flags: new Uint8Array(count),
       steer: new Float32Array(count),

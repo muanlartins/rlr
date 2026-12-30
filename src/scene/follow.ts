@@ -24,9 +24,12 @@ export class Chase {
   private yaw = 0
   private pitch = 0
   private pullback = 0
+  /** Seconds left in a ball cam on/off transition. */
+  private switching = 0
 
   reset() {
     this.last = undefined
+    this.switching = 0
   }
 
   place(camera: PerspectiveCamera, car: Vector3, rotation: Quaternion, ball: Vector3, target: Target,
@@ -52,14 +55,26 @@ export class Chase {
       yaw = Math.atan2(ahead.z, ahead.x)
     }
 
+    const toggled = !cut && last !== undefined && last.ballCam !== target.ballCam
+    const transitionSpeed = settings.transition ?? 1.5
+    if (toggled) this.switching = 0.75 / Math.max(0.25, transitionSpeed)
     if (cut) {
       this.yaw = yaw
       this.pitch = rise
       this.pullback = 0
+      this.switching = 0
     } else if (dt > 0) {
       // Signed shortest arc, including a full reversal. A lerp of opposite unit vectors stalls at 180°.
       const gap = Math.atan2(Math.sin(yaw - this.yaw), Math.cos(yaw - this.yaw))
-      const blend = 1 - Math.exp(-Math.max(1, settings.swivel) * 2 * dt)
+      // How tightly the camera hangs on the car/ball (the game's Stiffness). Swivel only turns the camera by hand,
+      // which a replay doesn't record, so it must not make ball cam lag. A ball-cam toggle adds the game's
+      // Transition Speed for its crossover.
+      let rate = target.ballCam ? 2.2 + 9 * MathUtils.clamp(settings.stiffness, 0, 1) : 4.5 + 5 * MathUtils.clamp(settings.stiffness, 0, 1)
+      if (this.switching > 0) {
+        rate *= 0.55 + 0.7 * transitionSpeed
+        this.switching = Math.max(0, this.switching - dt)
+      }
+      const blend = 1 - Math.exp(-rate * dt)
       this.yaw += MathUtils.clamp(gap * blend, -turn * dt, turn * dt)
       this.pitch += (rise - this.pitch) * blend
       const speed = Math.min(1, moved / (23 * dt))

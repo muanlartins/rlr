@@ -44,6 +44,8 @@ export interface CameraSettings {
   distance: number
   stiffness: number
   swivel: number
+  /** How fast the camera crosses over when ball cam is toggled (the game's "transition speed"; default 1.5). */
+  transition?: number
 }
 
 export interface Car extends Track {

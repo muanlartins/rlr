@@ -186,8 +186,13 @@ the game's. Read `README.md` for what it does and the credits.
   `[taken, back, …]` times; when a replay only has pickups, a pad comes back after
   4 s (small) or 10 s (big).
 - **Camera settings** (fov horizontal in degrees, height/distance in uu, angle,
-  stiffness, swivel) and each player's ball cam toggles come from the replay;
-  "Como jogou" replays what the player saw.
+  stiffness, swivel, transition speed) and each player's ball cam toggles come from
+  the replay; "Como jogou" replays what the player saw. `follow.ts`'s `Chase` hangs
+  on the ball/car at a rate from **stiffness** (`2.2 + 9*stiffness` in ball cam,
+  `4.5 + 5*stiffness` in car cam per second): swivel speed is only the manual
+  right-stick turn, which a replay doesn't record, so it must not make ball cam lag.
+  Toggling ball cam applies the replay's `transition_speed` (default 1.5) for the
+  crossover (`0.75 / speed` seconds, rate scaled by `0.55 + 0.7*speed`).
 - **subtr-actor's wasm** is loaded by explicit URL (`?url` import) and the package
   is excluded from Vite's dependency pre-bundling; don't undo either.
 - **subtr-actor is vendored** (`vendor/subtr-actor`, see its VENDORED.md): 1.4.0 rebuilt with a boxcars fix for
