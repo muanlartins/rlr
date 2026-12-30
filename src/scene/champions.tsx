@@ -170,7 +170,7 @@ export function prepareChampionsScene(
       material.emissive.setRGB(1, 1, 1)
       material.roughness = 1
       material.metalness = 0
-      patchTeamGlow(material, 0.32)
+      patchTeamGlow(material, 0.2)
     } else if (/:(StadiumGlass_Mat)$/.test(name)) {
       // The arena's glass wall: a bluish pane with a little sheen and sky reflection so the boundary reads.
       material.opacity = 0.26
@@ -211,7 +211,7 @@ function Forcefield({ replay, playback, hex }: { replay: Replay; playback: Playb
     return {
       uHex: { value: hex },
       uBall: { value: new Vector3(0, -1000, 0) },
-      uTile: { value: 10.0 },
+      uTile: { value: 6.5 },
     }
   }, [hex])
   const ball = useMemo(() => new Vector3(), [])
@@ -262,10 +262,10 @@ const FORCEFIELD_FRAGMENT = /* glsl */ `
     vec3 toEye = normalize(cameraPosition - vWorld);
     float fres = pow(1.0 - abs(dot(normalize(vNormal), toEye)), 3.0);
     float dBall = distance(vWorld, uBall);
-    float nearBall = exp(-dBall * dBall / 36.0);
+    float nearBall = exp(-dBall * dBall / 16.0);
     float lift = mix(0.55, 1.0, smoothstep(21.0, 4.0, vWorld.y));
-    float glow = line * (0.05 + 0.065 * lift + 0.9 * nearBall);
-    vec3 col = tint * glow + tint * (fres * 0.085 + 0.006);
+    float glow = line * (0.07 + 0.06 * lift + 0.45 * nearBall);
+    vec3 col = tint * glow + tint * (fres * 0.10 + 0.006);
     gl_FragColor = vec4(col, 1.0);
   }
 `
