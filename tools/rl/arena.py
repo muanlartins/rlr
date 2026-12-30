@@ -42,6 +42,13 @@ SKIP_MESH = {
 }
 SKIP_MAT = {"Collision_Mat", "NetGlow_MAT", "CrowdFlag_Mat", "CS_Field_Hexagons_Mat"}
 
+# The pitch turf: its mesh carries 8-17 cm blades; flatten them to ~2-4 cm so wheels sit on the turf, not in it.
+GRASS_MATS = {
+    "CS_GroomedGrass_Team1_MIC", "CS_GroomedGrass_Team2_MIC", "CS_Grass_Base_MIC",
+    "CS_Grass_LOD_Team1_MIC", "CS_Grass_LOD_Team2_MIC",
+}
+GRASS_RELIEF = 0.22
+
 CROWD_TEAMS = (("CS_Crowd_Final_01", 1), ("CS_Crowd_Final_02", 0))
 # The crowd card clouds are authored at 1/2.52 of the level's scale (the unplaced actor is spawned by the crowd logic,
 # so its transform isn't in the placements): fitted against CS_Stairs_Mat's steps, 2.52 seats every card on them.
@@ -307,7 +314,12 @@ class ArenaBuilder:
                     if acc is None:
                         acc = buckets[key] = dict(positions=[], normals=[], tangents=[], uv=[], indices=[])
                     uv_start = len(acc["uv"])
+                    pos_start = len(acc["positions"])
                     compose.transform_raw(prim, m, t, acc)
+                    if mat_name in GRASS_MATS:
+                        for k in range(pos_start, len(acc["positions"])):
+                            px, py, pz = acc["positions"][k]
+                            acc["positions"][k] = (px, py * GRASS_RELIEF, pz)
                     if mesh_name == "CS_SeparatedAds" and mat_name in AD_SCREENS:
                         su, sv, ov = AD_SCREENS[mat_name]
                         for k in range(uv_start, len(acc["uv"])):

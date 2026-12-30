@@ -115,7 +115,7 @@ function GamePad({ at, big, proto, register }: {
     return () => register(null)
   }, [register, rig])
   return (
-    <group position={[at[0], 0.09, at[1]]}>
+    <group position={[at[0], 0.05, at[1]]}>
       <primitive object={rig.node} />
       <primitive object={rig.sprite} />
     </group>

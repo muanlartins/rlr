@@ -151,6 +151,12 @@ function build(scene: Object3D, team: 0 | 1, mask: Texture) {
     } else if (/Chassis/.test(material.name)) {
       material.envMapIntensity = 2.4
       if (material.emissiveMap) material.emissiveIntensity = 1.6
+    } else if (/PlasticLens/.test(material.name)) {
+      // The Fennec's headlight lenses glow cool white like the game's.
+      material.emissive.setRGB(0.55, 0.68, 0.9)
+      material.emissiveIntensity = 1.1
+      material.roughness = 0.12
+      material.envMapIntensity = 2.0
     } else if (/Wheel/.test(material.name)) {
       // The stock wheel diffuse (OEM_D) is very dark: lift it so the rims read as metal and the tyre as rubber.
       material.color.setRGB(7.5, 7.5, 7.8)
