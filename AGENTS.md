@@ -44,7 +44,7 @@ the game's. Read `README.md` for what it does and the credits.
 | `src/replay/sample.ts` | Finding the frame for a time, and smoothing between frames |
 | `src/playback.ts` | The playhead (time, playing, speed); the scene reads it every frame without React |
 | `src/audio/*` | Game sounds (`sound.ts`: `ReplaySound`, Web Audio, fed by the playhead and camera; `soundtrack.tsx`: the scene's `Soundtrack`): boost loop/attack, ball hit/flying/rolling loops, goal horn/explosion/event, demo, crowd bed, pad blips. Toggled by S (`rlr:sound`) |
-| `src/scene/*` | The arena (`arena.tsx`: lights, sun shadow, sky; `champions.tsx` Champions Field (Day) from the game's own packages, used by `cs_day_p` replays, plus its material/sky shader patches; `sky.tsx` night and day skies; `stadium.tsx` repainted backdrop, `pitch.tsx`/`stands.tsx`/`shell.ts` drawn HD night arena for other maps and modes), cars, ball, boost, effects (`effects.tsx`), cameras (`cameras.tsx`, `follow.ts`, `director.ts`), name tags; shared by the player and the board |
+| `src/scene/*` | The arena (`arena.tsx`: lights, sun shadow, sky; `champions.tsx` Champions Field (Day) from the game's own packages, used by `cs_day_p` replays, plus its material/sky shader patches; `sky.tsx` night and day skies; `stadium.tsx` repainted backdrop, `pitch.tsx`/`stands.tsx`/`shell.ts` drawn HD night arena for other maps and modes), cars, ball, boost, effects (`effects.tsx`), cameras (`cameras.tsx`, `follow.ts`, `rlCamera.ts` the game's own ball/car camera, `director.ts`), name tags; shared by the player and the board |
 | `src/ui/*` | Timeline (with the toolbar under it), scoreboard (its players are also the camera switch), announcer, drawing, icons, buttons |
 | `src/studio/*` | The studio: the stream's recording in step with the replay, marks, OBS |
 | `src/board/*` | The tactics board: its model (pieces, pads, marks, the link format), the page, and what goes on the pitch |
@@ -200,12 +200,31 @@ the game's. Read `README.md` for what it does and the credits.
   4 s (small) or 10 s (big).
 - **Camera settings** (fov horizontal in degrees, height/distance in uu, angle,
   stiffness, swivel, transition speed) and each player's ball cam toggles come from
-  the replay; "Como jogou" replays what the player saw. `follow.ts`'s `Chase` hangs
-  on the ball/car at a rate from **stiffness** (`2.2 + 9*stiffness` in ball cam,
-  `4.5 + 5*stiffness` in car cam per second): swivel speed is only the manual
-  right-stick turn, which a replay doesn't record, so it must not make ball cam lag.
-  Toggling ball cam applies the replay's `transition_speed` (default 1.5) for the
-  crossover (`0.75 / speed` seconds, rate scaled by `0.55 + 0.7*speed`).
+  the replay; "Como jogou" replays what the player saw. Player views use the game's
+  own camera ported from its decompiled scripts (`scene/rlCamera.ts`, `GameChase`:
+  `CameraState_Car_TA`, `CameraState_BallCam_TA`, `CameraStateBlender_X`,
+  `CameraState_Demolished_TA` and the `Archetypes.Camera` constants, as documented by
+  auoie/carball `notes/camera.md` and Mont4ra/RocketLeagueMinecraft's `camera.rs`):
+  the focus sits Height above the car (along its up on the ground), the camera
+  Distance behind it along the view at Angle down; **ball cam** turns toward the ball
+  with a fixed 8.59/s smoother, keeps Angle while the ball is within 22° of level,
+  eases in to 44° and then takes 80% of the ball's pitch (`4000`/`8000` rotator
+  units), raises the focus by `|pitch|*0.005` uu, no roll; **car cam** on a surface
+  looks along the car's forward projected on the ground normal (13.39/s ×
+  `lerp(1, 3.427, stiffness)` on floors, 2.03 × on walls, with a tenth of the car's
+  roll), in the air drags behind its travel toward the focus (`lerp(35, 10)/60` per
+  frame, ignoring the car's spins); Distance pulls back by
+  `0.05*(1-stiffness)*v·viewDir`; FOV widens +5° with speed and +10° supersonic
+  (25/40° per second). Toggling ball cam blends the old view out over
+  `lerp(0.5, 0, transition_speed - 1)` s (default 1.0 → 0.5 s), the offset fading as
+  `(remaining / blend time)²`, while the new state starts fresh; the game keeps the
+  camera 10 uu above the floor. After a goal the ball cam stays on the last ball
+  place (the goal) while the ball is gone; during a demolition (`replay.demos`) the
+  demolished view backs off 400 uu from above the wreck at FOV 120 for 0.25 s. The
+  replay doesn't record wheel contact, so `groundContact` reads it from the car's
+  pose against the arena's floor, walls, ceiling and ramps (`physics/arena-mesh.ts`
+  outline). Swivel is only the manual right-stick turn, not recorded, so it's unused.
+  `follow.ts`'s `Chase` remains the Director's own smoother.
 - **subtr-actor's wasm** is loaded by explicit URL (`?url` import) and the package
   is excluded from Vite's dependency pre-bundling; don't undo either.
 - **subtr-actor is vendored** (`vendor/subtr-actor`, see its VENDORED.md): 1.4.0 rebuilt with a boxcars fix for

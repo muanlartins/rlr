@@ -3,9 +3,10 @@ import { useFrame, useThree } from "@react-three/fiber"
 import { useEffect, useMemo, useRef, type ComponentRef } from "react"
 import { MathUtils, PerspectiveCamera, Quaternion, Vector3 } from "three"
 import type { Playback } from "../playback"
-import { BALL_CAM, type CameraSettings, type Replay } from "../replay/model"
-import { momentAt, poseAt } from "../replay/sample"
+import { BALL_CAM, type CameraSettings, type Replay, type Track as ReplayTrack } from "../replay/model"
+import { momentAt, poseAt, velocityAt, type Moment } from "../replay/sample"
 import { Chase, type Target } from "./follow"
+import { GameChase, groundContact, type GameInput } from "./rlCamera"
 import { glide, plan, shotIndex, touches } from "./director"
 
 export type View =
@@ -18,10 +19,12 @@ export type View =
   /** Behind a player's car, with their own camera settings. Ball cam follows what they used unless forced. */
   | { kind: "player"; car: number; ballCam: "theirs" | "on" | "off" }
 
-/** The game's default camera, for players whose replay doesn't carry theirs. */
-const DEFAULT_CAMERA: CameraSettings = { fov: 110, height: 100, angle: -4, distance: 270, stiffness: 0.5, swivel: 5 }
+/** The game's default camera preset, for players whose replay doesn't carry theirs. */
+const DEFAULT_CAMERA: CameraSettings = { fov: 90, height: 100, angle: -3, distance: 270, stiffness: 0.5, swivel: 2.5, transition: 1 }
 /** The Director's own: a little further back and higher than a player's, a narrower view, so the play around the car shows. */
 const DIRECTOR_CAMERA: CameraSettings = { fov: 100, height: 130, angle: -5, distance: 340, stiffness: 0.45, swivel: 4 }
+/** The game's supersonic speed (2200 uu/s, m/s). */
+const SUPERSONIC = 22
 
 const car = new Vector3()
 const ball = new Vector3()
@@ -31,7 +34,48 @@ const leftCar = new Vector3()
 const leftBall = new Vector3()
 const leftRotation = new Quaternion()
 const arrived = new Quaternion()
+const velocity = new Vector3()
+const groundNormal = new Vector3(0, 1, 0)
+const zeroVelocity = new Vector3()
+const upNormal = new Vector3(0, 1, 0)
 export { BALL_CAM_PITCH } from "./follow"
+
+/** Where the ball was last recorded, for when it's gone (the goal explosion), scene space. */
+function heldAt(track: ReplayTrack, moment: Moment, out: Vector3) {
+  const pos = track.drawn ?? track.pos
+  out.fromArray(pos, moment.frame * 3)
+}
+
+/** The stretches each car is wrecked for (from its demolition to the frame it's back on the pitch), per replay. */
+const demolitionWindows = new WeakMap<Replay, { from: number; to: number }[][]>()
+function demoedAt(replay: Replay, carIndex: number, time: number): boolean {
+  let windows = demolitionWindows.get(replay)
+  if (!windows) {
+    windows = replay.cars.map((car) => {
+      const found: { from: number; to: number }[] = []
+      for (const demo of replay.demos) {
+        if (demo.victim !== car.name) continue
+        const frame = momentAt(replay.times, demo.time).frame
+        const pos = car.drawn ?? car.pos
+        if (!car.present[frame]) continue
+        const [x, y, z] = [pos[frame * 3], pos[frame * 3 + 1], pos[frame * 3 + 2]]
+        let to = demo.time + 4
+        for (let i = frame + 1; i < replay.times.length; i++) {
+          if (!car.present[i]) continue
+          const dx = pos[i * 3] - x, dy = pos[i * 3 + 1] - y, dz = pos[i * 3 + 2] - z
+          if (dx * dx + dy * dy + dz * dz > 4) {
+            to = replay.times[i]
+            break
+          }
+        }
+        found.push({ from: demo.time, to })
+      }
+      return found
+    })
+    demolitionWindows.set(replay, windows)
+  }
+  return windows[carIndex]?.some((window) => time >= window.from && time < window.to) ?? false
+}
 
 /**
  * Where the followed car and the ball are, written into `car`, `rotation`
@@ -55,10 +99,34 @@ export function Cameras({ view, replay, playback, covered = 0 }: { view: View; r
   const player = replay.cars[view.car]
   const track: Track = (car, rotation, ball) => {
     const moment = momentAt(replay.times, playback.time)
-    if (!poseAt(player, replay.times, moment, car, rotation)) return undefined
     const visible = poseAt(replay.ball, replay.times, moment, ball, spin)
+    // After a goal the ball has exploded but the game's ball cam stays on the spot (the goal) until the reset.
+    if (!visible) heldAt(replay.ball, moment, ball)
+    const demolished = demoedAt(replay, view.car, playback.time)
+    if (!poseAt(player, replay.times, moment, car, rotation)) {
+      // A demolished car has no body for a moment; the wreck's last pose keeps the demolished camera alive.
+      if (!demolished) return undefined
+      const pos = player.drawn ?? player.pos
+      car.fromArray(pos, moment.frame * 3)
+      rotation.fromArray(player.quat, moment.frame * 4)
+      velocity.set(0, 0, 0)
+      return { settings: player.camera, ballCam: false, shot: view.car, time: playback.time, seek: playback.jumps, velocity, demolished: true }
+    }
     const ballCam = view.ballCam === "theirs" ? (player.flags[moment.frame] & BALL_CAM) !== 0 : view.ballCam === "on"
-    return { settings: player.camera, ballCam: visible && ballCam, shot: view.car, time: playback.time, seek: playback.jumps }
+    velocityAt(player, replay.times, moment, velocity)
+    const onGround = groundContact(car, rotation, player.flags[moment.frame], groundNormal)
+    return {
+      settings: player.camera,
+      ballCam,
+      shot: view.car,
+      time: playback.time,
+      seek: playback.jumps,
+      velocity,
+      onGround,
+      groundNormal,
+      supersonic: velocity.length() >= SUPERSONIC,
+      demolished,
+    }
   }
   return <Follow track={track} covered={covered} replay={replay} playback={playback} />
 }
@@ -159,6 +227,7 @@ export function Follow({ track, leaving, covered = 0, motion = "game", replay, p
   const size = useThree((state) => state.size)
   // One smoothed rig per shot, so the one being left keeps moving with its car while the camera glides away from it.
   const chases = useMemo(() => new Map<number | undefined, Chase>(), [])
+  const gameChases = useMemo(() => new Map<number | undefined, GameChase>(), [])
   const ghost = useMemo(() => new PerspectiveCamera(), [])
 
   // Leaving, the picture's centre goes back to the middle.
@@ -185,36 +254,66 @@ export function Follow({ track, leaving, covered = 0, motion = "game", replay, p
     }
 
     const followed = track(car, rotation, ball)
-    if (!followed) return chases.clear()
+    if (!followed) {
+      chases.clear()
+      gameChases.clear()
+      return
+    }
     const settings = followed.settings ?? DEFAULT_CAMERA
     // The game's field of view is horizontal; three's is vertical (over the taller frame when the centre is moved up).
-    const fov = MathUtils.radToDeg(2 * Math.atan(Math.tan(MathUtils.degToRad(settings.fov) / 2) / camera.aspect))
-    if (Math.abs(camera.fov - fov) > 0.01) {
-      camera.fov = fov
-      camera.updateProjectionMatrix()
+    const setFov = (horizontal: number) => {
+      const fov = MathUtils.radToDeg(2 * Math.atan(Math.tan(MathUtils.degToRad(horizontal) / 2) / camera.aspect))
+      if (Math.abs(camera.fov - fov) > 0.01) {
+        camera.fov = fov
+        camera.updateProjectionMatrix()
+      }
     }
-    const rig = (shot: number | undefined) => {
-      let chase = chases.get(shot)
-      if (!chase) chases.set(shot, (chase = new Chase()))
-      return chase
-    }
-    rig(followed.shot).place(camera, car, rotation, ball, followed, settings, motion, delta)
-    const left = leaving?.(leftCar, leftRotation, leftBall)
-    if (left) {
-      ghost.fov = camera.fov
-      ghost.aspect = camera.aspect
-      rig(left.target.shot).place(ghost, leftCar, leftRotation, leftBall, left.target, settings, motion, delta)
-      // Ease in and out (smootherstep): no jolt leaving the old car nor arriving at the new one.
-      const w = left.weight
-      const eased = w * w * w * (w * (w * 6 - 15) + 10)
-      camera.position.lerpVectors(ghost.position, camera.position, eased)
-      // From a copy: slerpQuaternions copies its first argument into the camera's own before reading the second.
-      camera.quaternion.copy(arrived.copy(camera.quaternion)).slerpQuaternions(ghost.quaternion, arrived, eased)
-      camera.updateMatrixWorld()
+    if (motion === "game") {
+      // A player's camera: the game's own ball cam / car cam and the blend between them.
+      let rig = gameChases.get(followed.shot)
+      if (!rig) gameChases.set(followed.shot, (rig = new GameChase()))
+      const input: GameInput = {
+        settings,
+        ballCam: followed.ballCam,
+        car,
+        rotation,
+        velocity: followed.velocity ?? zeroVelocity,
+        ball,
+        onGround: followed.onGround ?? false,
+        groundNormal: followed.groundNormal ?? upNormal,
+        supersonic: followed.supersonic ?? false,
+        shot: followed.shot,
+        time: followed.time,
+        seek: followed.seek,
+        demolished: followed.demolished,
+      }
+      setFov(rig.place(camera, input, delta))
+      for (const shot of gameChases.keys()) if (shot !== followed.shot) gameChases.delete(shot)
+    } else {
+      setFov(settings.fov)
+      const rig = (shot: number | undefined) => {
+        let chase = chases.get(shot)
+        if (!chase) chases.set(shot, (chase = new Chase()))
+        return chase
+      }
+      rig(followed.shot).place(camera, car, rotation, ball, followed, settings, motion, delta)
+      const left = leaving?.(leftCar, leftRotation, leftBall)
+      if (left) {
+        ghost.fov = camera.fov
+        ghost.aspect = camera.aspect
+        rig(left.target.shot).place(ghost, leftCar, leftRotation, leftBall, left.target, settings, motion, delta)
+        // Ease in and out (smootherstep): no jolt leaving the old car nor arriving at the new one.
+        const w = left.weight
+        const eased = w * w * w * (w * (w * 6 - 15) + 10)
+        camera.position.lerpVectors(ghost.position, camera.position, eased)
+        // From a copy: slerpQuaternions copies its first argument into the camera's own before reading the second.
+        camera.quaternion.copy(arrived.copy(camera.quaternion)).slerpQuaternions(ghost.quaternion, arrived, eased)
+        camera.updateMatrixWorld()
+      }
+      // Only the rigs in use stay.
+      for (const shot of chases.keys()) if (shot !== followed.shot && shot !== left?.target.shot) chases.delete(shot)
     }
     if (replay && playback) applyShake(camera, replay, playback.time)
-    // Only the rigs in use stay.
-    for (const shot of chases.keys()) if (shot !== followed.shot && shot !== left?.target.shot) chases.delete(shot)
   })
 
   return null

@@ -14,6 +14,13 @@ export interface Target {
   /** Scene time in seconds. The board has no clock and uses the render interval. */
   time?: number
   seek?: number
+  /** The game's own camera (player views) also reads the followed car's velocity (m/s, scene space). */
+  velocity?: Vector3
+  onGround?: boolean
+  groundNormal?: Vector3
+  supersonic?: boolean
+  /** The followed car is wrecked (demolished): the game's demolished view pulls back from the wreck. */
+  demolished?: boolean
 }
 
 /** Smooth the orbit, keeping its centre on the car even when it crosses the shot at full speed. */

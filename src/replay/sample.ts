@@ -66,3 +66,28 @@ export function poseAt(track: Track, times: Float32Array, { frame, alpha }: Mome
   rotation.slerpQuaternions(q0.fromArray(quat, frame * 4), q1.fromArray(quat, next * 4), alpha)
   return true
 }
+
+/**
+ * The velocity of the drawn curve at a moment (m/s, scene space): the derivative of `poseAt`'s Hermite curve, so it
+ * agrees with the positions being drawn. At a frame with no curve after it, the recorded velocity.
+ */
+export function velocityAt(track: Track, times: Float32Array, { frame, alpha }: Moment, out: Vector3) {
+  const next = Math.min(frame + 1, times.length - 1)
+  const pos = track.drawn ?? track.pos
+  const tan = track.tangent ?? track.vel
+  if (alpha === 0 || next === frame || !track.present[next]) {
+    out.fromArray(tan, frame * 3)
+    return
+  }
+  const dt = times[next] - times[frame]
+  const u = alpha
+  const dh00 = 6 * u * u - 6 * u
+  const dh01 = -dh00
+  const dh10 = 3 * u * u - 4 * u + 1
+  const dh11 = 3 * u * u - 2 * u
+  for (let axis = 0; axis < 3; axis++) {
+    const a = frame * 3 + axis
+    const b = next * 3 + axis
+    out.setComponent(axis, (dh00 * pos[a] + dh01 * pos[b]) / dt + dh10 * tan[a] + dh11 * tan[b])
+  }
+}
