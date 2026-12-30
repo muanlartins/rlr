@@ -138,8 +138,9 @@ the game's. Read `README.md` for what it does and the credits.
   game's own meshes too (`scene/pads.tsx`: `BoostPad_Large` and one small pad cut from `BoostPads_01_Combined` by
   `compose.build_pads` into `boost_pad.glb`, textures `BoostPad_Large_D`/`BoostPad_Small_D`): the pickup mask becomes
   amber emissive zones on a dark metal pad (green plates unlit, white cores hottest) with a soft halo billboard,
-  dimmed while taken; they sit 9 cm above the turf because the grass geometry has 8 cm tufts (`PadMarker` remains
-  for the board and practice pages). The LED ad ribbons are the `CS_Day_OOB2` `CS_SeparatedAds` mesh (unplaced there; given the transform of
+  dimmed while taken; they sit 5 cm above the turf (`PadMarker` remains for the board and practice pages). The
+  game's turf meshes carry 8–17 cm blades: `arena.py` (`GRASS_MATS`, `GRASS_RELIEF` 0.22) flattens the relief to
+  ~2–4 cm when building the GLB so the wheels sit on the turf instead of in it. The LED ad ribbons are the `CS_Day_OOB2` `CS_SeparatedAds` mesh (unplaced there; given the transform of
   its placed fog-sheet twin in `CS_Day_P`) with its `TC_AdScreen_*` materials mapped to rows of `Advert_Strip_PC`
   (emissive, double-sided, anisotropic in `champions.tsx`); the big chevron boards (`CS_CornerArrows_MAT`, texture
   `LEDArrow_T`) glow in the team colour via the `TEAM_STRIPS` patch; the LED trim tubes (`TC_FieldTrimGlow_*`) are
@@ -176,9 +177,18 @@ the game's. Read `README.md` for what it does and the credits.
   `dispose` bumps a generation so a load in flight from StrictMode's remount can't close/serve a stale context.
 - **Effects and camera feel** (2026-12-25, Luan: the replay camera and ball should look like the game's): `scene/ball.tsx`
   draws a camera-facing speed ribbon built from the replay's past positions (read back per frame, like the trail goals),
-  a supersonic halo, a floor ring and soft blob shadow under the ball, and casts the ball's own shadow; `scene/effects.tsx`
-  adds `Sparks` (one points cloud: touches, demolitions and goals), `Demos` and `GoalExplosions` (additive fresnel blasts
-  and floor shockwave rings at the victim's last place / goal point) and `CarTrails` (team-coloured supersonic ribbons).
+  a supersonic halo, and casts the ball's own shadow; **ball indicators** (2026-12-30): the game's white ring on the
+  surface directly under an airborne ball (`underBall` in `rlCamera.ts`: vertical projection onto the floor, floor ramps
+  or goal floor, oriented to the ramp normal), a white ring at the predicted next surface contact (`predictBallImpact`:
+  180 Hz ballistic step under 650 uu/s² gravity against the `arenaSurface` SDF, rolling contact pushed out instead of
+  hitting, 2.5 s horizon, impact when approach speed along the normal > 80 uu/s; walls/ceiling lift the ring 0.24 m
+  clear of trim/ads), and a soft fresnel **touch flash around the ball** for every `replay.contacts` touch (decays over
+  0.32 s, scaled by ball speed). `contact.ts` accepts gentle touches too: `KICK` 2 m/s as before, or `SOFT_KICK`
+  0.7 m/s when the hitbox is within `SOFT_REACH` 0.45 m of the ball at its nearest frame. The soft blob shadow follows
+  the projected surface. `scene/effects.tsx` adds `Sparks` (one points cloud: touches, demolitions and goals), `Demos`
+  and `GoalExplosions` (additive fresnel blasts and floor shockwave rings at the victim's last place / goal point) and
+  `CarTrails` (team-coloured supersonic ribbons). The boost flame (`scene/exhaust.tsx`) is 36 plume slices per jet
+  (reach 0.98+0.78×thrust, white-hot core to orange tail), 12 embers and a soft outlet glow, all instanced in one draw.
   Everything is evaluated from `playback.time` with hashed randomness, so pause, stepping and scrubbing show the same.
   `Follow` shakes the camera briefly on recent `replay.contacts`, `replay.goals` and `replay.demos` (amplitude decays
   from the playhead, offset in camera right/up, no state carried between frames). Keep the blasts and trails restrained:
@@ -218,7 +228,7 @@ the game's. Read `README.md` for what it does and the credits.
   `Pepe_Parts_RGB` is already colour; the Fennec's `Chassis_Grain_PBR` only has
   the rear-light mask in its alpha, which `tex.mjs` (`alphaToRgb`) bakes red into
   `chassis_grain_emit.webp`. The Fennec's lenses are the `Body_Grain_Lenses_SM`
-  static mesh (dark glossy plastic).
+  static mesh (dark glossy plastic, given a cool-white emissive in `car.tsx` so the headlights glow).
 - **Wheels** are the game's stock OEM wheels (`WHEEL_Star_SM` from `Startup.upk`),
   separate nodes named `Wheel - FL (Octane)` etc. GLTFLoader replaces spaces
   with underscores. `scene/wheels.ts` measures each wheel, hangs it from the
