@@ -3,7 +3,8 @@ import type { Replay } from "../replay/model"
 /**
  * The director: who the camera follows, as Rocket League's spectator "Director" camera does, the car about to play
  * the ball. The game guesses; a replay knows, so the director reads the touches ahead and plans its cuts once for the
- * whole replay (the same at any playhead, scrubbing included).
+ * whole replay (the same at any playhead, scrubbing included). Each cut is a hard cut to that player's own camera
+ * view (their settings and ball cam), as the game's Director switches between Player Views.
  */
 
 /** A touch: when the ball's velocity jumped with a car against it. */
@@ -60,10 +61,7 @@ export function touches(replay: Replay): Touch[] {
 const HORIZON = 2.5
 /** The least a shot is held (s) before an ordinary cut. */
 const HOLD = 1.8
-/**
- * A touch this close (s) by another car cuts sooner, once the shot has lasted SHORTEST. Early enough for the camera's
- * glide to the new car (`glide`, at most GLIDE.longest) to land before the touch.
- */
+/** A touch this close (s) by another car cuts sooner, once the shot has lasted SHORTEST. */
 const URGENT = 1.1
 /** No shot is shorter than this (s): a 50/50 between two cars would flicker between them. */
 const SHORTEST = 1.4
@@ -137,33 +135,6 @@ export function shotIndex(shots: Shot[], time: number) {
     else high = middle - 1
   }
   return low
-}
-
-/**
- * How long (s) the camera glides from one shot's car to the next instead of cutting (Luan, 2026-12-25: the cuts at the
- * touches were too abrupt): longer the further apart the two cars are, so the move keeps a steady pace. Read from the
- * replay, so it's the same at any playhead.
- */
-const GLIDE = { shortest: 0.5, longest: 1.0, metresPerSecond: 80 }
-const glides = new WeakMap<Replay, Map<number, number>>()
-
-export function glide(replay: Replay, shots: Shot[], index: number) {
-  if (index <= 0) return 0
-  let known = glides.get(replay)
-  if (!known) glides.set(replay, (known = new Map()))
-  const cached = known.get(index)
-  if (cached !== undefined) return cached
-  const f = frameAt(replay.times, shots[index].start)
-  const a = replay.cars[shots[index - 1].car]
-  const b = replay.cars[shots[index].car]
-  let seconds = 0
-  // A car that has gone (demolished) leaves nothing to glide from: a cut.
-  if (a?.present[f] && b?.present[f]) {
-    const d = Math.hypot(a.pos[f * 3] - b.pos[f * 3], a.pos[f * 3 + 1] - b.pos[f * 3 + 1], a.pos[f * 3 + 2] - b.pos[f * 3 + 2])
-    seconds = Math.min(GLIDE.longest, GLIDE.shortest + d / GLIDE.metresPerSecond)
-  }
-  known.set(index, seconds)
-  return seconds
 }
 
 function frameAt(times: Float32Array, time: number) {

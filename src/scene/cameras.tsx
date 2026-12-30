@@ -5,9 +5,9 @@ import { MathUtils, PerspectiveCamera, Quaternion, Vector3 } from "three"
 import type { Playback } from "../playback"
 import { BALL_CAM, type CameraSettings, type Replay, type Track as ReplayTrack } from "../replay/model"
 import { momentAt, poseAt, velocityAt, type Moment } from "../replay/sample"
-import { Chase, type Target } from "./follow"
+import { type Target } from "./follow"
 import { GameChase, groundContact, type GameInput } from "./rlCamera"
-import { glide, plan, shotIndex, touches } from "./director"
+import { plan, shotIndex, touches } from "./director"
 
 export type View =
   /** The game's spectator Director: behind the car about to play the ball, cutting between players (the default). */
@@ -21,8 +21,6 @@ export type View =
 
 /** The game's default camera preset, for players whose replay doesn't carry theirs. */
 const DEFAULT_CAMERA: CameraSettings = { fov: 90, height: 100, angle: -3, distance: 270, stiffness: 0.5, swivel: 2.5, transition: 1 }
-/** The Director's own: a little further back and higher than a player's, a narrower view, so the play around the car shows. */
-const DIRECTOR_CAMERA: CameraSettings = { fov: 100, height: 130, angle: -5, distance: 340, stiffness: 0.45, swivel: 4 }
 /** The game's supersonic speed (2200 uu/s, m/s). */
 const SUPERSONIC = 22
 
@@ -85,12 +83,6 @@ function demoedAt(replay: Replay, carIndex: number, time: number): boolean {
  */
 export type Track = (car: Vector3, rotation: Quaternion, ball: Vector3) => Target | undefined
 
-/**
- * The shot being left while the camera glides to the current one (the Director's), as a `Track` does, with how far
- * (0–1) the glide has gone. Nothing once it's over.
- */
-export type Leaving = (car: Vector3, rotation: Quaternion, ball: Vector3) => { target: Target; weight: number } | undefined
-
 /** Drives the camera for the chosen view. */
 export function Cameras({ view, replay, playback, covered = 0 }: { view: View; replay: Replay; playback: Playback; covered?: number }) {
   if (view.kind === "free" || view.kind === "overhead") return <Orbit overhead={view.kind === "overhead"} />
@@ -132,32 +124,48 @@ export function Cameras({ view, replay, playback, covered = 0 }: { view: View; r
 }
 
 /**
- * The Director: its planned shots (`director.ts`), each behind its car with ball cam on. A new shot glides there from
- * the last one's car (`glide`), unless that car has gone.
+ * The Director: the game's spectator auto-camera. It cuts between the players' own views — each one's camera
+ * settings and recorded ball cam, as the game's Player View does — holding on the player about to play the ball for
+ * its planned shot (`director.ts`). A new shot is a hard cut: its camera rig starts fresh, behind the new car, with
+ * the game's ball cam turning to the ball at its own rate (no glide between players).
  */
 function Director({ replay, playback, covered }: { replay: Replay; playback: Playback; covered: number }) {
   const shots = useMemo(() => plan(replay), [replay])
   const camera = useThree((state) => state.camera)
   // For checking from the console or a test: the cuts it planned, and the camera to watch them.
   useEffect(() => void ((window as unknown as { __diretor?: unknown }).__diretor = { shots, touches: touches(replay), goals: replay.goals, cars: replay.cars.map((car) => car.name), replay, camera, playback }), [shots, replay, camera, playback])
-  const behind = (index: number, car: Vector3, rotation: Quaternion, ball: Vector3): Target | undefined => {
-    const shot = shots[index]
+  const track: Track = (car, rotation, ball) => {
+    const shot = shots[shotIndex(shots, playback.time)]
     if (!shot) return undefined
+    const player = replay.cars[shot.car]
     const moment = momentAt(replay.times, playback.time)
-    if (!poseAt(replay.cars[shot.car], replay.times, moment, car, rotation)) return undefined
-    const visible = poseAt(replay.ball, replay.times, moment, ball, spin)
-    return { settings: DIRECTOR_CAMERA, ballCam: visible, shot: shot.start, time: playback.time, seek: playback.jumps }
+    const { frame } = moment
+    const demolished = demoedAt(replay, shot.car, playback.time)
+    if (!poseAt(player, replay.times, moment, car, rotation)) {
+      if (!demolished) return undefined
+      const pos = player.drawn ?? player.pos
+      car.fromArray(pos, frame * 3)
+      rotation.fromArray(player.quat, frame * 4)
+      velocity.set(0, 0, 0)
+      return { settings: player.camera, ballCam: false, shot: shot.start, time: playback.time, seek: playback.jumps, velocity, demolished: true }
+    }
+    if (!poseAt(replay.ball, replay.times, moment, ball, spin)) heldAt(replay.ball, moment, ball)
+    velocityAt(player, replay.times, moment, velocity)
+    const onGround = groundContact(car, rotation, player.flags[frame], groundNormal)
+    return {
+      settings: player.camera,
+      ballCam: (player.flags[frame] & BALL_CAM) !== 0,
+      shot: shot.start,
+      time: playback.time,
+      seek: playback.jumps,
+      velocity,
+      onGround,
+      groundNormal,
+      supersonic: velocity.length() >= SUPERSONIC,
+      demolished,
+    }
   }
-  const track: Track = (car, rotation, ball) => behind(shotIndex(shots, playback.time), car, rotation, ball)
-  const leaving: Leaving = (car, rotation, ball) => {
-    const index = shotIndex(shots, playback.time)
-    const seconds = glide(replay, shots, index)
-    const weight = seconds > 0 ? (playback.time - shots[index].start) / seconds : 1
-    if (weight >= 1 || weight < 0) return undefined
-    const target = behind(index - 1, car, rotation, ball)
-    return target && { target, weight }
-  }
-  return <Follow track={track} leaving={leaving} covered={covered} motion="director" replay={replay} playback={playback} />
+  return <Follow track={track} covered={covered} replay={replay} playback={playback} />
 }
 
 /**
@@ -218,19 +226,15 @@ export function Tactic() {
 }
 
 /**
- * Behind a car, with its player's camera settings, like the game. `covered` is how much of the picture's bottom the
- * controls hide (px): the picture's centre is moved up to the middle of what's left, so the car and the ball stay in
- * view above them.
+ * Behind a car with the game's own camera (`GameChase`). `covered` is how much of the picture's bottom the controls
+ * hide (px): the picture's centre is moved up to the middle of what's left, so the car and the ball stay in view
+ * above them.
  */
-export function Follow({ track, leaving, covered = 0, motion = "game", replay, playback }: { track: Track; leaving?: Leaving; covered?: number; motion?: "director" | "game"; replay?: Replay; playback?: Playback }) {
+export function Follow({ track, covered = 0, replay, playback }: { track: Track; covered?: number; replay?: Replay; playback?: Playback }) {
   const camera = useThree((state) => state.camera) as PerspectiveCamera
   const size = useThree((state) => state.size)
-  // One smoothed rig per shot, so the one being left keeps moving with its car while the camera glides away from it.
-  const chases = useMemo(() => new Map<number | undefined, Chase>(), [])
-  const gameChases = useMemo(() => new Map<number | undefined, GameChase>(), [])
-  const ghost = useMemo(() => new PerspectiveCamera(), [])
+  const chase = useMemo(() => new GameChase(), [])
 
-  // Leaving, the picture's centre goes back to the middle.
   useEffect(
     () => () => {
       camera.clearViewOffset()
@@ -255,8 +259,7 @@ export function Follow({ track, leaving, covered = 0, motion = "game", replay, p
 
     const followed = track(car, rotation, ball)
     if (!followed) {
-      chases.clear()
-      gameChases.clear()
+      chase.reset()
       return
     }
     const settings = followed.settings ?? DEFAULT_CAMERA
@@ -268,51 +271,22 @@ export function Follow({ track, leaving, covered = 0, motion = "game", replay, p
         camera.updateProjectionMatrix()
       }
     }
-    if (motion === "game") {
-      // A player's camera: the game's own ball cam / car cam and the blend between them.
-      let rig = gameChases.get(followed.shot)
-      if (!rig) gameChases.set(followed.shot, (rig = new GameChase()))
-      const input: GameInput = {
-        settings,
-        ballCam: followed.ballCam,
-        car,
-        rotation,
-        velocity: followed.velocity ?? zeroVelocity,
-        ball,
-        onGround: followed.onGround ?? false,
-        groundNormal: followed.groundNormal ?? upNormal,
-        supersonic: followed.supersonic ?? false,
-        shot: followed.shot,
-        time: followed.time,
-        seek: followed.seek,
-        demolished: followed.demolished,
-      }
-      setFov(rig.place(camera, input, delta))
-      for (const shot of gameChases.keys()) if (shot !== followed.shot) gameChases.delete(shot)
-    } else {
-      setFov(settings.fov)
-      const rig = (shot: number | undefined) => {
-        let chase = chases.get(shot)
-        if (!chase) chases.set(shot, (chase = new Chase()))
-        return chase
-      }
-      rig(followed.shot).place(camera, car, rotation, ball, followed, settings, motion, delta)
-      const left = leaving?.(leftCar, leftRotation, leftBall)
-      if (left) {
-        ghost.fov = camera.fov
-        ghost.aspect = camera.aspect
-        rig(left.target.shot).place(ghost, leftCar, leftRotation, leftBall, left.target, settings, motion, delta)
-        // Ease in and out (smootherstep): no jolt leaving the old car nor arriving at the new one.
-        const w = left.weight
-        const eased = w * w * w * (w * (w * 6 - 15) + 10)
-        camera.position.lerpVectors(ghost.position, camera.position, eased)
-        // From a copy: slerpQuaternions copies its first argument into the camera's own before reading the second.
-        camera.quaternion.copy(arrived.copy(camera.quaternion)).slerpQuaternions(ghost.quaternion, arrived, eased)
-        camera.updateMatrixWorld()
-      }
-      // Only the rigs in use stay.
-      for (const shot of chases.keys()) if (shot !== followed.shot && shot !== left?.target.shot) chases.delete(shot)
+    const input: GameInput = {
+      settings,
+      ballCam: followed.ballCam,
+      car,
+      rotation,
+      velocity: followed.velocity ?? zeroVelocity,
+      ball,
+      onGround: followed.onGround ?? false,
+      groundNormal: followed.groundNormal ?? upNormal,
+      supersonic: followed.supersonic ?? false,
+      shot: followed.shot,
+      time: followed.time,
+      seek: followed.seek,
+      demolished: followed.demolished,
     }
+    setFov(chase.place(camera, input, delta))
     if (replay && playback) applyShake(camera, replay, playback.time)
   })
 

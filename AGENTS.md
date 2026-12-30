@@ -97,11 +97,13 @@ the game's. Read `README.md` for what it does and the credits.
   The touches are kept as `replay.contacts`; `scene/touches.tsx` draws an impact on each (a ring and a flash, 0.4 s)
   and, with H or the "Hitbox" button (`rlr:hitbox`), each car's hitbox, lit at its touches. The model is narrower than
   the hitbox (0.61 against 0.87 m): the box shows what the ball really meets.
-- **The Director glides** (Luan, 2026-12-25: the cuts at the touches were too abrupt): each shot has its own camera rig
-  (`Follow`'s `leaving`), and a new shot eases from the last car's rig over 0.5–1 s by how far apart the cars are
-  (`glide` in `director.ts`); shots last 1.4 s at least and cut 1.1 s before another car's touch so the glide lands
-  first. `slerpQuaternions` copies its first argument into the target before reading the second: never pass the
-  target as the second.
+- **The Director cuts** (Luan, 2026-12-30: the 0.5–1 s glides were too soft to follow the game; earlier, 2026-12-25,
+  cuts at the touches felt abrupt): each shot is that player's own view — their camera settings and recorded ball cam,
+  as the game's Player View — run through the game's camera port (`GameChase`), and a new shot is a hard cut: its rig
+  starts fresh behind the new car and the game's ball cam turns to the ball at its own rate. `director.ts` still plans
+  the shots once per replay (next toucher within 2.5 s, else the last toucher; a kickoff's countdown on whoever takes
+  it; shots last 1.4 s at least, 1.8 s normally, 1.1 s before another car's touch). `window.__diretor` has the
+  touches and shots. The studio still switches to Luan's car once it finds the match.
 - **Two arenas: the drawn night one, and the game's Champions Field (Day)** (2026-12-30): by default (other maps,
   the board, play and training) `scene/arena.tsx` renders the drawn `Pitch`/`Stands`/`shell` plus the repainted
   `stadium.glb` backdrop. For replays whose map is `cs_day_p`, `scene.tsx` passes `arena="champions-day"`: the arena is
@@ -243,7 +245,6 @@ the game's. Read `README.md` for what it does and the credits.
   replay doesn't record wheel contact, so `groundContact` reads it from the car's
   pose against the arena's floor, walls, ceiling and ramps (`physics/arena-mesh.ts`
   outline). Swivel is only the manual right-stick turn, not recorded, so it's unused.
-  `follow.ts`'s `Chase` remains the Director's own smoother.
 - **subtr-actor's wasm** is loaded by explicit URL (`?url` import) and the package
   is excluded from Vite's dependency pre-bundling; don't undo either.
 - **subtr-actor is vendored** (`vendor/subtr-actor`, see its VENDORED.md): 1.4.0 rebuilt with a boxcars fix for
@@ -588,9 +589,8 @@ the game's. Read `README.md` for what it does and the credits.
   and controls covered only 1/zoom of the width.
 - The following cameras (Diretor, a player's) frame the play above the bottom controls: their height is measured
   (`covered`) and the camera's centre moved up to the middle of what's left (`setViewOffset` on a taller frame, set
-  every frame since a resize puts the aspect back). The orbit in `scene/follow.ts` stays centred
-  on the car, damping yaw, pitch and speed pullback on scene time. A seek or a new shot cuts immediately.
-  The Director turns at most 2.2 rad/s and tilts from -0.3 to 0.6 rad. The followed car's name tag is hidden.
+  every frame since a resize puts the aspect back). A seek or a new shot cuts immediately. The followed car's name
+  tag is hidden.
 - The games come from the relay (`scripts/rlcs/rlcs.mjs` in the site's repository, port 8803): `GET /estado`
   (series and downloaded replays), `/replays/<id>.replay` (CORS is the relay's). Its base is `&rlcs=`, else the
   replay URL's origin when it's localhost, else `http://127.0.0.1:8803`. A pick opens in place (no reload) and
