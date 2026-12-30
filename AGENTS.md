@@ -58,8 +58,8 @@ the game's. Read `README.md` for what it does and the credits.
 | `tools/techniques/*` | `pnpm techniques`: the search behind the recipes, on the page's own wasm in Node (see "The techniques") |
 | `tools/teclas/*` | The Windows key recorder for "Do jogo" (`rlr-teclas.ps1`, run by `rlr-teclas.bat`) and `check.ts`, the line-up and fit checked on made-up data (`node_modules/.bin/jiti tools/teclas/check.ts`) |
 | `physics/` | `build.sh` builds RocketSim and `rlr_sim.cpp` (its C interface) into `src/physics/rocketsim.{mjs,wasm}` |
-| `tools/models.mjs` | `pnpm models`: compresses `assets-src/{octane,fennec,ball,champions_field_day}.glb` and extra textures (`noise_clouds`, paint masks, boost cloud) into `public/models`; the repainted backdrop `stadium.glb` is rebuilt only from `assets-src/champions_field.glb` when present |
-| `tools/rl/*` | `pnpm extract`: builds `assets-src/` from Rocket League's own `.upk` packages with UE Viewer: `rlupk.py` reads the encrypted headers, actor placements and material overrides, `patch_upk.py` adapts the chunk table for UE Viewer, `compose.py` assembles the cars, ball and boost cloud/masks, `arena.py` + `arena_bake.mjs` assemble Champions Field (Day) from the `CS_Day_*` packages (with `--arena`), `extract_audio.py` (`pnpm audio`) decodes the Wwise `.bnk` sounds to `public/audio/*.ogg`, `tex.mjs` shrinks textures (`dropAlpha` keeps RGB masks/normals from being premultiplied to black) |
+| `tools/models.mjs` | `pnpm models`: compresses `assets-src/{octane,fennec,ball,champions_field_day}.glb` and extra textures (`noise_clouds`, paint masks, boost cloud, `grass_pattern`/`grass_mask`/`grass_grain*`/`grass_blades`/`grass_light`) into `public/models`; the repainted backdrop `stadium.glb` is rebuilt only from `assets-src/champions_field.glb` when present |
+| `tools/rl/*` | `pnpm extract`: builds `assets-src/` from Rocket League's own `.upk` packages with UE Viewer: `rlupk.py` reads the encrypted headers, actor placements and material overrides, `patch_upk.py` adapts the chunk table for UE Viewer, `compose.py` assembles the cars, ball and boost cloud/masks, `arena.py` + `arena_bake.mjs` assemble Champions Field (Day) from the `CS_Day_*` packages (with `--arena`), `extract_audio.py` (`pnpm audio`) decodes the Wwise `.bnk` sounds to `public/audio/*.ogg`, `tex.mjs` shrinks textures (`dropAlpha` keeps RGB masks/normals from being premultiplied to black; `alphaOnly` turns a PNG's alpha mask into a grey image, `alphaToRgb` bakes one tinted — lossy WebP rewrites RGB under transparent pixels, so colour and mask never share a file) |
 
 ## Conventions that bite
 
@@ -113,13 +113,20 @@ the game's. Read `README.md` for what it does and the credits.
   `FogCylinder`, `CS_FieldFog_Day_01`, fog/ad sheets, collision meshes, particle sprites and boost-pad meshes (the
   replay draws pads) are skipped. Materials are shader masks rather than plain textures, so `arena.py` has hand-tuned
   looks (trim RGB mask `CS_Trim_01_D` baked by `arena_bake.mjs` into a shaded base and greyscale glow mask; glass,
-  lattice, hedge, LED strips, floodlights, `CS_TentFabric_D`...). `scene/champions.tsx` patches the grass shader
-  (green with blue/orange painted boxes by world z, team tint on `TC_FieldTrimGlow*`/`CS_LCD_glow_MAT` and trim glow,
-  all blue on Blue's half z<0 and orange on Orange's z>0), disables arena shadow casting, and the spectator card
-  clouds `CS_Crowd_Final_01/02` are world-placed from `CS_Day_P` (not in the mesh collectors) and coloured per card
-  into vertex colours with a `crowd_person.webp` silhouette. The arena shares `Look` (N8AO/bloom/ACES/vignette);
-  skip the night `Environment` for the day arena (its bright lightformers wash the colours out). Cars, wheels, ball and
-  boost cloud are the game's own assets too; physics walls stay the RLBot-measured `physics/arena-mesh.ts`.
+  lattice, hedge, LED strips, floodlights, `CS_TentFabric_D`...). `scene/champions.tsx` composes the turf in world
+  space from the game's own textures: the half-pitch skin `CS_FieldGrassPattern_Half_D` (mown green turf and white
+  lines in RGB; team-paint mask in alpha, split into `grass_mask.webp` because lossy WebP rewrites RGB under
+  transparent pixels) mapped by world x/z (`grass_pattern.webp`, 2048×1024: ~16.4 px/m across so the touchlines sit at
+  the grass edge x≈±38 m and goal posts at ±8.93 m, ~15.47 px/m along so the goal line is z=±51.2 m), the `RockyDirt_N`
+  clump normal/height (`grass_grain*.webp`) and `GrassStrip_Quarter_N` (`grass_blades.webp`) tiled for the granular
+  flecks and blade tilt, and `CS_Day_GrassLightMap_02` (`grass_light.webp`, the roof trusses' soft baked shadows);
+  painted zones take the team colour by half (blue z<0, orange z>0), lines stay white. Team tint also applies to
+  `TC_FieldTrimGlow*`/`CS_LCD_glow_MAT` and trim glow (all blue on Blue's half z<0 and orange on Orange's z>0).
+  `champions.tsx` disables arena shadow casting, and the spectator card clouds `CS_Crowd_Final_01/02` are world-placed
+  from `CS_Day_P` (not in the mesh collectors) and coloured per card into vertex colours with a `crowd_person.webp`
+  silhouette. The arena shares `Look` (N8AO/bloom/ACES/vignette); skip the night `Environment` for the day arena (its
+  bright lightformers wash the colours out). Cars, wheels, ball and boost cloud are the game's own assets too; physics
+  walls stay the RLBot-measured `physics/arena-mesh.ts`.
 - **Game sounds** (2026-12-30): `tools/rl/extract_audio.py` (`pnpm audio`) writes `public/audio/*.ogg`,
   committed. To find which substream of a Wwise bank (`vgmstream-cli -s N`) is an event: Wwise event ids in
   the `.bnk` HIRC are the **FNV-1 32-bit hash** (not FNV-1a) of the lower-case event name from the `.upk`

@@ -84,6 +84,16 @@ class ArenaBuilder:
         self.lib.tex_queue[str(dst)] = dict(src=str(src), dst=str(dst), size=size, quality=86, square=square, dropAlpha=True)
         return dst
 
+    def queue_extra(self, dst_name, stem, tag="cs_field", size=1024, **opts):
+        """Queue a texture the viewer reads directly (like the grass pattern loaded by scene/champions.tsx)."""
+        hit = self.find_texture(tag, stem)
+        if not hit:
+            return None
+        src, _ = hit
+        dst = self.tex_dir.parent / "textures" / dst_name
+        self.lib.tex_queue[str(dst)] = dict(src=str(src), dst=str(dst), size=size, quality=90, **opts)
+        return dst
+
     # -- materials --------------------------------------------------------
     def material_spec(self, tag, name):
         entry = self.lib.resolve_material(name, tag)
@@ -115,8 +125,15 @@ class ArenaBuilder:
 
         if name in ("CS_GroomedGrass_Team1_MIC", "CS_GroomedGrass_Team2_MIC", "CS_Grass_Base_MIC",
                     "CS_Grass_LOD_Team1_MIC", "CS_Grass_LOD_Team2_MIC"):
-            # The viewer tints the grass and paints the team boxes in its shader (scene/champions.tsx).
-            spec.update(roughness=0.88, metallic=0.0, base_color=[1, 1, 1, 1])
+            # The pitch: the game's half-field pattern (RGB = mown turf and lines, A = team paint mask) mapped in
+            # world space, plus a tiled blade normal map, all composed in scene/champions.tsx; no plain textures here.
+            self.queue_extra("grass_pattern.webp", "CS_FieldGrassPattern_Half_D", size=2048, dropAlpha=True)
+            self.queue_extra("grass_mask.webp", "CS_FieldGrassPattern_Half_D", size=2048, alphaOnly=True)
+            self.queue_extra("grass_blades.webp", "GrassStrip_Quarter_N", size=256, dropAlpha=True)
+            self.queue_extra("grass_grain.webp", "RockyDirt_N", size=512, dropAlpha=True)
+            self.queue_extra("grass_grain_mask.webp", "RockyDirt_N", size=512, alphaOnly=True)
+            self.queue_extra("grass_light.webp", "CS_Day_GrassLightMap_02", size=1024, dropAlpha=True)
+            spec.update(diffuse=None, normal=None, roughness=0.92, metallic=0.0, base_color=[1, 1, 1, 1])
         elif name in ("MIC_CS_Trim01", "MIC_CS_Trim01_NoGlow", "MIC_CS_Trim01_LessGlow", "MIC_CS_GC_Trim01"):
             # RGB mask baked into a shaded metal base + a greyscale glow mask tinted by team side in the viewer.
             spec.update(diffuse=baked_base, normal=self.queue_texture(norm, tag), base_color=[1, 1, 1, 1],
