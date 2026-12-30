@@ -817,3 +817,81 @@ export function groundContact(pos: Vector3, rotation: Quaternion, flags: number,
   normal.set(_nU.x, _nU.z, _nU.y)
   return true
 }
+
+// --- Ball surface indicators (game-style landing/impact ring) ---
+
+const _ballWall = { h: 0, nx: 0, ny: 0, ramp: 0, mouth: false }
+
+/**
+ * The arena surface directly below a point (floor, floor ramps or goal floor): writes the point on the surface and
+ * its normal (scene space) and returns true, or false when the point isn't over the arena.
+ */
+export function underBall(point: Vector3, out: Vector3, normal: Vector3): boolean {
+  const x = point.x * 100, y = point.z * 100
+  if (Math.abs(y) > 5120) {
+    if (Math.abs(x) <= GOAL.halfWidth && Math.abs(y) <= 5120 + GOAL.depth) {
+      out.set(point.x, 0, point.z)
+      normal.set(0, 1, 0)
+      return true
+    }
+    return false
+  }
+  wallOutline(x, y, _ballWall)
+  const h = _ballWall.h
+  if (h < 0) return false
+  const R = _ballWall.mouth ? 0 : _ballWall.ramp
+  if (h < R && R > 0) {
+    const z = R - Math.sqrt(Math.max(0, R * R - (R - h) * (R - h)))
+    const nh = (R - h) / R
+    out.set(point.x, z * 0.01, point.z)
+    normal.set(_ballWall.nx * nh, (R - z) / R, _ballWall.ny * nh)
+  } else {
+    out.set(point.x, 0, point.z)
+    normal.set(0, 1, 0)
+  }
+  return true
+}
+
+const BALL_RADIUS_UU = 91.25
+const GRAVITY_UU = 650
+const _impactNormal = new Vector3()
+
+/**
+ * Where the ball would next meet the arena (floor, walls, ramps, ceiling, goal) following its current velocity under
+ * gravity, within `maxSeconds`: writes the surface point and its normal (scene space) and returns the seconds until
+ * impact, or undefined. Uses the same arena profile as `arenaSurface`.
+ */
+export function predictBallImpact(pos: Vector3, vel: Vector3, out: Vector3, normal: Vector3, maxSeconds = 2.5): number | undefined {
+  let px = pos.x * 100, py = pos.z * 100, pz = pos.y * 100
+  let vx = vel.x * 100, vy = vel.z * 100, vz = vel.y * 100
+  const dt = 1 / 180
+  const steps = Math.ceil(maxSeconds / dt)
+  for (let i = 1; i <= steps; i++) {
+    vz -= GRAVITY_UU * dt
+    px += vx * dt
+    py += vy * dt
+    pz += vz * dt
+    const d = arenaSurface(px, py, pz, _impactNormal)
+    const n = _impactNormal
+    const toward = vx * n.x + vy * n.y + vz * n.z
+    if (d <= BALL_RADIUS_UU && toward < -80) {
+      // Nearest surface point below the ball's centre along the normal.
+      out.set((px - n.x * d) * 0.01, (pz - n.z * d) * 0.01, (py - n.y * d) * 0.01)
+      normal.set(n.x, n.z, n.y)
+      return i * dt
+    }
+    // Resting/rolling contact (a ball on the floor or a ramp): sit on the surface instead of hitting it.
+    if (d < BALL_RADIUS_UU) {
+      const push = BALL_RADIUS_UU - d
+      px += n.x * push
+      py += n.y * push
+      pz += n.z * push
+      if (toward < 0) {
+        vx -= n.x * toward
+        vy -= n.y * toward
+        vz -= n.z * toward
+      }
+    }
+  }
+  return undefined
+}

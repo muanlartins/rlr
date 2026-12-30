@@ -15,18 +15,23 @@ import {
   MeshStandardMaterial,
   Quaternion,
   ShaderMaterial,
+  SphereGeometry,
   Vector3,
   type PerspectiveCamera,
   type Texture,
 } from "three"
 import type { Playback } from "../playback"
+import type { Contact } from "../replay/contact"
 import type { Replay } from "../replay/model"
-import { momentAt, poseAt } from "../replay/sample"
+import { momentAt, poseAt, velocityAt } from "../replay/sample"
 import { BALL_RADIUS } from "./field"
+import { predictBallImpact, underBall } from "./rlCamera"
 
 const MODEL = `${import.meta.env.BASE_URL}models/ball.glb`
 /** The speed trail: how far back (s) and how many samples. */
 const TRAIL = { seconds: 0.38, samples: 30 }
+/** How long (s) a touch flashes the ball. */
+const TOUCH = 0.32
 
 const point = new Vector3()
 const ignored = new Quaternion()
@@ -36,6 +41,13 @@ const toward = new Vector3()
 const side = new Vector3()
 const samples = Array.from({ length: TRAIL.samples }, () => new Vector3())
 const speeds = new Float32Array(TRAIL.samples)
+const ballVelocity = new Vector3()
+const landingPoint = new Vector3()
+const landingNormal = new Vector3(0, 1, 0)
+const projectionPoint = new Vector3()
+const projectionNormal = new Vector3(0, 1, 0)
+const ringAxis = new Vector3(0, 0, 1)
+const ringFacing = new Quaternion()
 
 let halo: Texture | undefined
 function haloTexture() {
@@ -70,18 +82,48 @@ function blobTexture() {
   return blob
 }
 
+/** The ball indicator: a crisp white ring with a soft halo, like the game's circle on the surface. */
 const RING_FRAGMENT = /* glsl */ `
   varying vec2 vUv;
   uniform float uOpacity;
   void main() {
     vec2 p = vUv * 2.0 - 1.0;
     float r = length(p);
-    float outer = smoothstep(0.055, 0.0, abs(r - 0.78));
-    float inner = smoothstep(0.03, 0.0, abs(r - 0.52)) * 0.32;
-    float glow = smoothstep(0.16, 0.0, abs(r - 0.78)) * 0.35;
-    float a = max(outer, inner) + glow;
-    vec3 colour = mix(vec3(0.35, 0.62, 1.5), vec3(1.8, 2.2, 3.0), outer);
-    gl_FragColor = vec4(colour * a, a * uOpacity);
+    float ring = smoothstep(0.06, 0.016, abs(r - 0.80));
+    float glow = smoothstep(0.24, 0.0, abs(r - 0.80)) * 0.28;
+    float a = (ring + glow) * uOpacity;
+    vec3 colour = vec3(1.25, 1.55, 2.05);
+    gl_FragColor = vec4(colour * (ring * 1.5 + glow), a);
+  }
+`
+
+const RING_VERTEX = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`
+
+/** A touch flash around the ball: a soft white rim that swells and fades on every contact. */
+const FLASH_VERTEX = /* glsl */ `
+  varying vec3 vNormalW;
+  varying vec3 vViewDir;
+  void main() {
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    vNormalW = normalize(mat3(modelMatrix) * normal);
+    vViewDir = cameraPosition - wp.xyz;
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
+`
+const FLASH_FRAGMENT = /* glsl */ `
+  uniform float uFlash;
+  varying vec3 vNormalW;
+  varying vec3 vViewDir;
+  void main() {
+    float rim = pow(1.0 - abs(dot(normalize(vNormalW), normalize(vViewDir))), 1.7);
+    float a = (0.035 + 0.965 * rim) * uFlash;
+    gl_FragColor = vec4(vec3(0.95, 1.2, 1.65) * (0.25 + 1.15 * rim), a);
   }
 `
 
@@ -90,11 +132,56 @@ function speedAt(ball: Replay["ball"], frame: number) {
   return Math.hypot(ball.vel[f * 3], ball.vel[f * 3 + 1], ball.vel[f * 3 + 2])
 }
 
+/** The most recent contact within `window` seconds before/at `time`. */
+function latestContact(contacts: Contact[], time: number, window: number): Contact | undefined {
+  let low = 0
+  let high = contacts.length
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (contacts[middle].time <= time) low = middle + 1
+    else high = middle
+  }
+  const contact = contacts[low - 1]
+  return contact && time - contact.time < window ? contact : undefined
+}
+
+/* -------------------------------------------------------------------------- */
+/* surface indicators                                                          */
+/* -------------------------------------------------------------------------- */
+
+const shadowMaterial = new MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false, opacity: 0, toneMapped: false })
+
+const flashGeometry = new SphereGeometry(1, 24, 16)
+
+function ringMaterial() {
+  return new ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    side: DoubleSide,
+    uniforms: { uOpacity: { value: 0 } },
+    vertexShader: RING_VERTEX,
+    fragmentShader: RING_FRAGMENT,
+  })
+}
+
+function placeRing(mesh: Mesh | null, material: ShaderMaterial, at: Vector3, normal: Vector3, opacity: number) {
+  if (!mesh) return
+  mesh.visible = opacity > 0.004
+  if (!mesh.visible) return
+  ringFacing.setFromUnitVectors(ringAxis, normal)
+  // On walls and the ceiling lift the ring clear of the decorative trim and ad boards in front of them.
+  const lift = Math.abs(normal.y) > 0.55 ? 0.03 : 0.24
+  mesh.position.copy(at).addScaledVector(normal, lift)
+  mesh.quaternion.copy(ringFacing)
+  material.uniforms.uOpacity.value = opacity
+}
+
 /**
- * The ball, with its game-like effects: a speed trail that brightens as it
- * goes faster, a halo at supersonic speed, a projected ring and soft shadow on
- * the floor under it, and its own shadow. Read from the replay, so scrubbing
- * and stepping show the same.
+ * The ball, with its game-like effects: a speed trail that brightens as it goes faster, a halo at supersonic speed,
+ * a white ring on the surface it is about to hit (and the game's ring on the floor/ramp under an airborne ball), a
+ * flash around the ball on every touch, and its own shadow. Read from the replay, so scrubbing and stepping show the
+ * same.
  */
 export function Ball({ replay, playback }: { replay: Replay; playback: Playback }) {
   const { scene } = useGLTF(MODEL)
@@ -116,11 +203,29 @@ export function Ball({ replay, playback }: { replay: Replay; playback: Playback 
   }, [scene])
 
   const root = useRef<Group>(null)
-  const indicator = useRef<Group>(null)
-  const ring = useRef<Mesh>(null)
   const shadow = useRef<Mesh>(null)
   const glow = useRef<Mesh>(null)
+  const projected = useRef<Mesh>(null)
+  const landing = useRef<Mesh>(null)
+  const flash = useRef<Mesh>(null)
   const cam = useThree((state) => state.camera) as PerspectiveCamera
+
+  const materials = useMemo(
+    () => ({
+      projected: ringMaterial(),
+      landing: ringMaterial(),
+      flash: new ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: AdditiveBlending,
+        uniforms: { uFlash: { value: 0 } },
+        vertexShader: FLASH_VERTEX,
+        fragmentShader: FLASH_FRAGMENT,
+      }),
+      shadow: shadowMaterial,
+    }),
+    [],
+  )
 
   const trail = useMemo(() => {
     const geometry = new BufferGeometry()
@@ -173,27 +278,6 @@ export function Ball({ replay, playback }: { replay: Replay; playback: Playback 
     return { mesh, geometry }
   }, [])
 
-  const ringMaterial = useMemo(
-    () =>
-      new ShaderMaterial({
-        transparent: true,
-        depthWrite: false,
-        blending: AdditiveBlending,
-        uniforms: { uOpacity: { value: 0 } },
-        vertexShader: /* glsl */ `
-          varying vec2 vUv;
-          void main() {
-            vUv = uv;
-            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-          }`,
-        fragmentShader: RING_FRAGMENT,
-      }),
-    [],
-  )
-  const shadowMaterial = useMemo(
-    () => new MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false, opacity: 0, toneMapped: false }),
-    [],
-  )
   const glowMaterial = useMemo(
     () =>
       new MeshBasicMaterial({
@@ -215,32 +299,75 @@ export function Ball({ replay, playback }: { replay: Replay; playback: Playback 
     const moment = momentAt(times, playback.time)
     group.visible = poseAt(ball, times, moment, group.position, group.quaternion)
     if (!group.visible) {
-      if (indicator.current) indicator.current.visible = false
       if (glow.current) glow.current.visible = false
+      if (shadow.current) shadow.current.visible = false
+      if (flash.current) flash.current.visible = false
+      if (projected.current) projected.current.visible = false
+      if (landing.current) landing.current.visible = false
       trail.mesh.visible = false
       return
     }
     if (glow.current) glow.current.visible = true
-    if (indicator.current) indicator.current.visible = true
     const speedNow = speedAt(ball, moment.frame)
+    const ballPos = group.position
 
     // Halo at supersonic speed.
     if (glow.current) {
-      glow.current.position.copy(group.position)
+      glow.current.position.copy(ballPos)
       glow.current.quaternion.copy(cam.quaternion)
       const lit = Math.min(1, Math.max(0, (speedNow - 20) / 6))
       glowMaterial.opacity = lit * lit * 0.6
       glow.current.scale.setScalar(2.3 + Math.min(1.6, speedNow * 0.05))
     }
 
-    // Ground ring and soft blob under it, following the ball's height.
-    const height = Math.max(0, group.position.y - BALL_RADIUS)
-    if (indicator.current) indicator.current.position.set(group.position.x, 0, group.position.z)
-    if (ring.current) {
-      ring.current.scale.setScalar(1 + height * 0.018)
-      ringMaterial.uniforms.uOpacity.value = 0.34 + 0.28 * Math.min(1, height / 9)
+    // Touch flash on the ball for every contact (soft touches included).
+    const contact = latestContact(replay.contacts ?? [], playback.time, TOUCH)
+    let touchFlash = 0
+    if (contact) {
+      const age = Math.max(0, Math.min(1, (playback.time - contact.time) / TOUCH))
+      const hitSpeed = speedAt(ball, momentAt(times, contact.time).frame)
+      const strength = 0.34 + 0.38 * Math.min(1, hitSpeed / 25)
+      touchFlash = Math.pow(1 - age, 2) * strength
     }
+    materials.flash.uniforms.uFlash.value = touchFlash
+    if (flash.current) {
+      flash.current.visible = touchFlash > 0.005
+      if (flash.current.visible) flash.current.scale.setScalar(BALL_RADIUS * 1.05 * (1 + 0.22 * (1 - touchFlash)))
+    }
+
+    // Predicted surface contact: where the ball is heading (floor, ramp, wall, ceiling).
+    velocityAt(ball, times, moment, ballVelocity)
+    const hitTime = predictBallImpact(ballPos, ballVelocity, landingPoint, landingNormal, 2.5)
+    let landingOpacity = 0
+    if (hitTime !== undefined && hitTime > 0.1) {
+      const near = 1 - Math.min(1, hitTime / 2.5)
+      landingOpacity = (0.34 + 0.56 * near) * (0.88 + 0.12 * Math.sin(playback.time * 14))
+    }
+    placeRing(landing.current, materials.landing, landingPoint, landingNormal, landingOpacity)
+
+    // The game's ring on the floor/ramp directly under an airborne ball.
+    const projectedOk = underBall(ballPos, projectionPoint, projectionNormal)
+    let projectedOpacity = 0
+    let air = 0
+    if (projectedOk) {
+      air = Math.max(0, _air.copy(ballPos).sub(projectionPoint).dot(projectionNormal) - BALL_RADIUS)
+      if (air > 0.2) {
+        const covered = landingOpacity > 0 && landingNormal.y > 0.5 && landingPoint.distanceTo(projectionPoint) < 1.0
+        if (!covered) projectedOpacity = Math.min(0.85, 0.42 + air * 0.07) * (0.9 + 0.1 * Math.sin(playback.time * 11))
+      }
+    }
+    placeRing(projected.current, materials.projected, projectionPoint, projectionNormal, projectedOpacity)
+
+    // Soft blob shadow on the surface under the ball, following its height.
     if (shadow.current) {
+      shadow.current.visible = true
+      const normal = projectedOk ? projectionNormal : WORLD_UP
+      if (!projectedOk) _drop.set(ballPos.x, 0, ballPos.z)
+      const at = projectedOk ? projectionPoint : _drop
+      ringFacing.setFromUnitVectors(ringAxis, normal)
+      shadow.current.position.copy(at).addScaledVector(normal, 0.014)
+      shadow.current.quaternion.copy(ringFacing)
+      const height = Math.max(0, _air.copy(ballPos).sub(at).dot(normal))
       const spread = BALL_RADIUS * 2.15 + height * 0.25
       shadow.current.scale.setScalar(spread)
       shadowMaterial.opacity = 0.5 * Math.exp(-height * 0.18)
@@ -249,7 +376,7 @@ export function Ball({ replay, playback }: { replay: Replay; playback: Playback 
     // Speed trail ribbon, built from the replay's own past.
     trail.mesh.visible = true
     cam.getWorldPosition(camera)
-    let lastValid = group.position
+    let lastValid = ballPos
     for (let i = 0; i < TRAIL.samples; i++) {
       const u = i / (TRAIL.samples - 1)
       const time = playback.time - TRAIL.seconds * (1 - u)
@@ -294,24 +421,28 @@ export function Ball({ replay, playback }: { replay: Replay; playback: Playback 
         <group scale={scale}>
           <primitive object={scene} />
         </group>
+        <mesh ref={flash} geometry={flashGeometry} material={materials.flash} visible={false} renderOrder={4} frustumCulled={false} />
       </group>
       <mesh ref={glow} renderOrder={1} frustumCulled={false}>
         <planeGeometry args={[1, 1]} />
         <primitive object={glowMaterial} attach="material" />
       </mesh>
-      <group ref={indicator}>
-        <mesh ref={shadow} rotation-x={-Math.PI / 2} position-y={0.014} renderOrder={1}>
-          <planeGeometry args={[1, 1]} />
-          <primitive object={shadowMaterial} attach="material" />
-        </mesh>
-        <mesh ref={ring} rotation-x={-Math.PI / 2} position-y={0.024} renderOrder={2} frustumCulled={false}>
-          <planeGeometry args={[3.4, 3.4]} />
-          <primitive object={ringMaterial} attach="material" />
-        </mesh>
-      </group>
+      <mesh ref={shadow} material={materials.shadow} renderOrder={1} visible={false} frustumCulled={false}>
+        <planeGeometry args={[1, 1]} />
+      </mesh>
+      <mesh ref={projected} material={materials.projected} renderOrder={2} visible={false} frustumCulled={false}>
+        <planeGeometry args={[2.6, 2.6]} />
+      </mesh>
+      <mesh ref={landing} material={materials.landing} renderOrder={2} visible={false} frustumCulled={false}>
+        <planeGeometry args={[2.6, 2.6]} />
+      </mesh>
       <primitive object={trail.mesh} />
     </>
   )
 }
+
+const WORLD_UP = new Vector3(0, 1, 0)
+const _air = new Vector3()
+const _drop = new Vector3()
 
 useGLTF.preload(MODEL)

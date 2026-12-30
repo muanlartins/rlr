@@ -48,6 +48,10 @@ export interface Contact {
 
 /** Gravity's pull between two frames is far below this (m/s); a hit, a bump or a bounce is above it. */
 const KICK = 2
+/** A gentle touch (a dribble push, a flip reset) changes the ball's velocity less; accepted when the hitbox is this
+ * close to the ball's surface (m) at its nearest frame. */
+const SOFT_KICK = 0.7
+const SOFT_REACH = 0.45
 /** A car further than this from the ball (between the hitbox and the ball's surface, m) at a kick didn't touch it. */
 const REACH = 1.2
 /** Two kicks by the same car closer than this (s) are one touch. */
@@ -83,7 +87,8 @@ export function meetAtTouches(replay: Replay) {
     const dx = track.vel[i * 3 + 3] - track.vel[i * 3]
     const dy = track.vel[i * 3 + 4] - track.vel[i * 3 + 1] + 6.5 * dt
     const dz = track.vel[i * 3 + 5] - track.vel[i * 3 + 2]
-    if (Math.hypot(dx, dy, dz) < KICK) continue
+    const kick = Math.hypot(dx, dy, dz)
+    if (kick < SOFT_KICK) continue
 
     // The car whose hitbox is nearest the ball around the kick, and the frame where it's nearest.
     let best: { car: number; frame: number; gap: number } | undefined
@@ -95,6 +100,7 @@ export function meetAtTouches(replay: Replay) {
       }
     }
     if (!best) continue
+    if (kick < KICK && best.gap > SOFT_REACH) continue
     const last = contacts.at(-1)
     if (last && last.car === best.car && times[i] - last.time < SAME_TOUCH) continue
 
