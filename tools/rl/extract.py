@@ -178,6 +178,7 @@ def main():
     if args.arena:
         run(["node", str(HERE / "arena_bake.mjs"), str(raw_repo), str(lib.tex_dir), str(out / "textures")], cwd=str(REPO))
         arena.build(lib, out / "champions_field_day.glb")
+        compose.build_pads(lib, out / "boost_pad.glb")
     lib.flush_textures()
     print("Done. Now run `pnpm models` to build public/models.")
 

@@ -36,6 +36,21 @@ async function car(name) {
   await io.write(`${OUT}/${name}.glb`, doc)
 }
 
+async function pads() {
+  if (!existsSync(`${SRC}/boost_pad.glb`)) {
+    console.log("pads: assets-src/boost_pad.glb absent, keeping public/models/boost_pad.glb")
+    return
+  }
+  const doc = await io.read(`${SRC}/boost_pad.glb`)
+  await doc.transform(
+    dedup(),
+    prune(),
+    textureCompress({ encoder: sharp, targetFormat: "webp", resize: [1024, 1024], quality: 90 }),
+    meshopt({ encoder: MeshoptEncoder, level: "medium" }),
+  )
+  await io.write(`${OUT}/boost_pad.glb`, doc)
+}
+
 async function ball() {
   const doc = await io.read(`${SRC}/ball.glb`)
   await doc.transform(
@@ -92,6 +107,7 @@ mkdirSync(OUT, { recursive: true })
 await car("octane")
 await car("fennec")
 await ball()
+await pads()
 await stadium()
 await champions()
 

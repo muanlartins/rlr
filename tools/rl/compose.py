@@ -602,6 +602,47 @@ def build_ball(lib, out_path):
 
 
 # ---------------------------------------------------------------------------
+# Boost pads (Champions Field's own pickup meshes)
+# ---------------------------------------------------------------------------
+
+def build_pads(lib, out_path):
+    """The game's large and small boost pad floor meshes (`BoostPad_Large`, one card from BoostPads_01_Combined),
+    with the game's pickup masks (`BoostPad_Large_D`, `BoostPad_Small_D`) for the viewer to light up."""
+    raw = lib.raw / "cs_p" / "CS_Day_P" / "StaticMesh3"
+    large = read_raw_mesh(raw / "BoostPad_Large.gltf")[0]
+    comb = read_raw_mesh(raw / "BoostPads_01_Combined.gltf")[0]
+    pos, uv, nor, idx = comb["positions"], comb["uv"], comb["normals"], comb["indices"]
+    # One small pad from the combined mesh: the template at (-35.84, 7.77), centred on its bounds.
+    keep = [j for j, p in enumerate(pos) if -36.45 < p[0] < -35.25 and 7.2 < p[2] < 8.35]
+    remap = {j: i for i, j in enumerate(keep)}
+    cx = (min(pos[j][0] for j in keep) + max(pos[j][0] for j in keep)) / 2
+    cz = (min(pos[j][2] for j in keep) + max(pos[j][2] for j in keep)) / 2
+    small = dict(
+        positions=[(pos[j][0] - cx, pos[j][1], pos[j][2] - cz) for j in keep],
+        normals=[nor[j] for j in keep],
+        tangents=[comb["tangents"][j] for j in keep] if comb["tangents"] else [],
+        uv=[uv[j] for j in keep],
+        indices=[remap[idx[i + k]] for i in range(0, len(idx), 3)
+                 if idx[i] in remap and idx[i + 1] in remap and idx[i + 2] in remap for k in range(3)],
+    )
+    hex_normal = lib.texture("Hexagons_N", 512) if "Hexagons_N" in lib.textures else None
+    large_spec = dict(name="BoostPad_Large_MIC", diffuse=lib.texture("BoostPad_Large_D", 1024), normal=hex_normal,
+                      base_color=[1, 1, 1, 1], metallic=0.4, roughness=0.45, alpha_mode="OPAQUE", double_sided=False)
+    small_spec = dict(name="BoostPad_Small_MIC", diffuse=lib.texture("BoostPad_Small_D", 512), normal=hex_normal,
+                      base_color=[1, 1, 1, 1], metallic=0.3, roughness=0.5, alpha_mode="OPAQUE", double_sided=False)
+    lib.flush_textures()
+    gb = GlbBuilder(lib)
+    def prim(mesh, spec):
+        return dict(spec=spec, positions=mesh["positions"], normals=mesh["normals"],
+                    tangents=mesh["tangents"], uv=mesh["uv"], indices=mesh["indices"])
+    lm = gb.add_mesh("BoostPadLarge", [prim(large, large_spec)])
+    sm = gb.add_mesh("BoostPadSmall", [prim(small, small_spec)])
+    gb.write(out_path, [gb.add_node({"name": "BoostPadLarge", "mesh": lm}),
+                        gb.add_node({"name": "BoostPadSmall", "mesh": sm})])
+    return gb
+
+
+# ---------------------------------------------------------------------------
 # Placing exported meshes (used by arena.py)
 # ---------------------------------------------------------------------------
 

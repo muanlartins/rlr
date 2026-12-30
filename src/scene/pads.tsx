@@ -1,10 +1,14 @@
+import { useGLTF } from "@react-three/drei"
 import { useFrame, type ThreeEvent } from "@react-three/fiber"
-import { useRef, type Ref } from "react"
-import { AdditiveBlending, CanvasTexture, type Group } from "three"
+import { useEffect, useMemo, useRef, type Ref } from "react"
+import {
+  AdditiveBlending, CanvasTexture, Sprite, SpriteMaterial, type Group, type Mesh, type MeshStandardMaterial, type Object3D,
+} from "three"
 import type { Playback } from "../playback"
 import type { Pad, Replay } from "../replay/model"
 
 const BOOST = "#ffb02e"
+const MODEL = `${import.meta.env.BASE_URL}models/boost_pad.glb`
 
 let mask: CanvasTexture | undefined
 
@@ -31,24 +35,118 @@ function padMask() {
   return mask
 }
 
-/** The 34 boost pads, dimmed while taken. */
-export function Pads({ replay, playback }: { replay: Replay; playback: Playback }) {
-  const pads = useRef<(Group | null)[]>([])
+/** Soft amber halo for the game pads (a gradient disc, drawn additively as a billboard). */
+let halo: CanvasTexture | undefined
+function padHalo() {
+  if (halo) return halo
+  const canvas = document.createElement("canvas")
+  canvas.width = canvas.height = 128
+  const g = canvas.getContext("2d")!
+  const gradient = g.createRadialGradient(64, 64, 0, 64, 64, 64)
+  gradient.addColorStop(0, "rgba(255, 214, 140, 0.95)")
+  gradient.addColorStop(0.35, "rgba(255, 150, 46, 0.55)")
+  gradient.addColorStop(1, "rgba(255, 120, 20, 0)")
+  g.fillStyle = gradient
+  g.fillRect(0, 0, 128, 128)
+  halo = new CanvasTexture(canvas)
+  return halo
+}
 
+/**
+ * The game's pickup mask (`BoostPad_Large_D` / `BoostPad_Small_D`: amber glow zones, green plates, white-hot cores)
+ * turned into a dark metal pad with an amber emissive circuit; `uOn` dims it while the pad is taken.
+ */
+function padMaterial(source: MeshStandardMaterial, uOn: { value: number }) {
+  const material = source.clone()
+  material.metalness = 0.55
+  material.roughness = 0.42
+  material.emissive.setRGB(0, 0, 0)
+  material.envMapIntensity = 1.8
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uOn = uOn
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform float uOn;")
+      .replace(
+        "#include <map_fragment>",
+        `#include <map_fragment>
+        vec3 padMask = texture2D(map, vMapUv).rgb;
+        float padGreen = step(padMask.r, padMask.g) * (1.0 - smoothstep(0.25, 0.65, padMask.b));
+        float padHot = smoothstep(0.0, 0.75, padMask.b);
+        float padWarm = 1.0 - padGreen;
+        diffuseColor.rgb = mix(vec3(0.075, 0.08, 0.09), vec3(0.035, 0.026, 0.02), padWarm);
+        vec3 padTint = mix(vec3(1.0, 0.34, 0.045), vec3(1.0, 0.86, 0.52), padHot);
+        totalEmissiveRadiance += padTint * padWarm * (1.6 + 3.4 * padHot) * uOn;`,
+      )
+  }
+  material.customProgramCacheKey = () => "rlr-boost-pad"
+  material.needsUpdate = true
+  return material
+}
+
+interface PadRig {
+  uOn: { value: number }
+  halo: SpriteMaterial
+}
+
+/**
+ * One of the game's pads at `at` ([x, z]): the large or small pickup mesh with its emissive mask and a soft amber
+ * halo, dimmed while taken.
+ */
+function GamePad({ at, big, proto, register }: {
+  at: [number, number]; big: boolean; proto: Object3D; register: (rig: PadRig | null) => void
+}) {
+  const rig = useMemo(() => {
+    const node = proto.clone(true)
+    const uOn = { value: 1 }
+    node.traverse((child) => {
+      const mesh = child as Mesh
+      if (!mesh.isMesh) return
+      const source = mesh.material as MeshStandardMaterial
+      mesh.material = padMaterial(source, uOn)
+    })
+    const halo = new SpriteMaterial({ map: padHalo(), color: BOOST, blending: AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.22 })
+    const sprite = new Sprite(halo)
+    sprite.position.set(0, big ? 0.18 : 0.08, 0)
+    sprite.scale.set(big ? 1.7 : 0.75, big ? 0.65 : 0.3, 1)
+    return { node, sprite, uOn, halo }
+  }, [proto, big])
+  useEffect(() => {
+    register({ uOn: rig.uOn, halo: rig.halo })
+    return () => register(null)
+  }, [register, rig])
+  return (
+    <group position={[at[0], 0.09, at[1]]}>
+      <primitive object={rig.node} />
+      <primitive object={rig.sprite} />
+    </group>
+  )
+}
+
+/** The 34 boost pads as the game draws them, dimmed while taken. */
+export function Pads({ replay, playback }: { replay: Replay; playback: Playback }) {
+  const { scene } = useGLTF(MODEL)
+  const rigs = useRef<(PadRig | null)[]>([])
   useFrame(() => {
     replay.pads.forEach((pad, index) => {
-      const group = pads.current[index]
-      if (group) showPad(group, available(pad, playback.time))
+      const rig = rigs.current[index]
+      if (rig) showGamePad(rig, available(pad, playback.time))
     })
   })
-
+  const large = useMemo(() => scene.getObjectByName("BoostPadLarge") as unknown as Object3D, [scene])
+  const small = useMemo(() => scene.getObjectByName("BoostPadSmall") as unknown as Object3D, [scene])
   return (
     <group>
       {replay.pads.map((pad, index) => (
-        <PadMarker key={index} ref={(group) => void (pads.current[index] = group)} at={[pad.pos[0], pad.pos[2]]} big={pad.big} />
+        <GamePad key={index} at={[pad.pos[0], pad.pos[2]]} big={pad.big} proto={pad.big ? large : small}
+          register={(rig) => void (rigs.current[index] = rig)} />
       ))}
     </group>
   )
+}
+
+function showGamePad(rig: PadRig, up: boolean) {
+  rig.uOn.value = up ? 1 : 0.06
+  rig.halo.opacity = up ? 0.22 : 0.02
 }
 
 /** One pad at `at` ([x, z]): a glowing disc, with an orb over it when it's big. */
@@ -82,3 +180,5 @@ export function available(pad: Pad, time: number) {
   while (taken < pad.taken.length && pad.taken[taken] <= time) taken++
   return taken % 2 === 0
 }
+
+useGLTF.preload(MODEL)

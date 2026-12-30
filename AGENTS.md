@@ -58,7 +58,7 @@ the game's. Read `README.md` for what it does and the credits.
 | `tools/techniques/*` | `pnpm techniques`: the search behind the recipes, on the page's own wasm in Node (see "The techniques") |
 | `tools/teclas/*` | The Windows key recorder for "Do jogo" (`rlr-teclas.ps1`, run by `rlr-teclas.bat`) and `check.ts`, the line-up and fit checked on made-up data (`node_modules/.bin/jiti tools/teclas/check.ts`) |
 | `physics/` | `build.sh` builds RocketSim and `rlr_sim.cpp` (its C interface) into `src/physics/rocketsim.{mjs,wasm}` |
-| `tools/models.mjs` | `pnpm models`: compresses `assets-src/{octane,fennec,ball,champions_field_day}.glb` and extra textures (`noise_clouds`, paint masks, boost cloud, `grass_pattern`/`grass_mask`/`grass_grain*`/`grass_blades`/`grass_light`) into `public/models`; the repainted backdrop `stadium.glb` is rebuilt only from `assets-src/champions_field.glb` when present |
+| `tools/models.mjs` | `pnpm models`: compresses `assets-src/{octane,fennec,ball,boost_pad,champions_field_day}.glb` and extra textures (`noise_clouds`, paint masks, boost cloud, `grass_pattern`/`grass_mask`/`grass_grain*`/`grass_blades`/`grass_light`) into `public/models`; the repainted backdrop `stadium.glb` is rebuilt only from `assets-src/champions_field.glb` when present |
 | `tools/rl/*` | `pnpm extract`: builds `assets-src/` from Rocket League's own `.upk` packages with UE Viewer: `rlupk.py` reads the encrypted headers, actor placements and material overrides, `patch_upk.py` adapts the chunk table for UE Viewer, `compose.py` assembles the cars, ball and boost cloud/masks, `arena.py` + `arena_bake.mjs` assemble Champions Field (Day) from the `CS_Day_*` packages (with `--arena`), `extract_audio.py` (`pnpm audio`) decodes the Wwise `.bnk` sounds to `public/audio/*.ogg`, `tex.mjs` shrinks textures (`dropAlpha` keeps RGB masks/normals from being premultiplied to black; `alphaOnly` turns a PNG's alpha mask into a grey image, `alphaToRgb` bakes one tinted — lossy WebP rewrites RGB under transparent pixels, so colour and mask never share a file) |
 
 ## Conventions that bite
@@ -130,11 +130,16 @@ the game's. Read `README.md` for what it does and the credits.
   gap ~1 cm) and coloured per card into vertex colours (squared to linear from the
   sRGB palette) with a `crowd_person.webp` silhouette and a low alpha cutoff (0.12) so the cards survive mipmapping at
   distance. The boundary force field is a transparent shell built from the physics outline (`arenaShell` in
-  `scene/shell.ts`) drawn additively with `forcefield_hex.webp` (`ForcefieldHex` softened and widened by
-  `arena_bake.mjs` so its lines survive mipmapping), tinted blue/orange by half, faint at rest and brightening near
-  the ball as the game's `ForceField_HexGage` shader does; the game's own `CS_Lattice_01` frame strips (the wall
-  mullions and roof rim, `CS_ForceField_HexGage_Day_MIC`) glow additively in the team colour, and the goal glass
-  (`StadiumGlass_Mat`, `GoalHexGlass_MIC`) is thicker and catches the sky. The LED ad ribbons are the `CS_Day_OOB2` `CS_SeparatedAds` mesh (unplaced there; given the transform of
+  `scene/shell.ts`) drawn additively with `forcefield_hex.webp` (the game's `ForcefieldHex` lines reduced to 512 px
+  by `arena_bake.mjs`), tiled in world space every 6.5 m (~0.5 m hexes), tinted blue/orange by half, faint at rest
+  and brightening near the ball as the game's `ForceField_HexGage` shader does; the game's own `CS_Lattice_01` frame
+  strips (the wall mullions and roof rim, `CS_ForceField_HexGage_Day_MIC`) glow additively in the team colour, and
+  the goal glass (`StadiumGlass_Mat`, `GoalHexGlass_MIC`) is thicker and catches the sky. The 34 boost pads are the
+  game's own meshes too (`scene/pads.tsx`: `BoostPad_Large` and one small pad cut from `BoostPads_01_Combined` by
+  `compose.build_pads` into `boost_pad.glb`, textures `BoostPad_Large_D`/`BoostPad_Small_D`): the pickup mask becomes
+  amber emissive zones on a dark metal pad (green plates unlit, white cores hottest) with a soft halo billboard,
+  dimmed while taken; they sit 9 cm above the turf because the grass geometry has 8 cm tufts (`PadMarker` remains
+  for the board and practice pages). The LED ad ribbons are the `CS_Day_OOB2` `CS_SeparatedAds` mesh (unplaced there; given the transform of
   its placed fog-sheet twin in `CS_Day_P`) with its `TC_AdScreen_*` materials mapped to rows of `Advert_Strip_PC`
   (emissive, double-sided, anisotropic in `champions.tsx`); the big chevron boards (`CS_CornerArrows_MAT`, texture
   `LEDArrow_T`) glow in the team colour via the `TEAM_STRIPS` patch; the terraced seating (`CS_Stairs_Mat`) is baked
