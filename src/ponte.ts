@@ -36,7 +36,8 @@ declare global {
 
 /** The replay with the names `&nomes=` gives, where it gives one. */
 export function renamed(replay: Replay): Replay {
-  const names = PONTE ? (query.get("nomes") ?? "").split(",") : []
+  // read now, not at load: the page takes them off the address before it opens another match
+  const names = PONTE ? (new URLSearchParams(location.search).get("nomes") ?? "").split(",") : []
   if (!names.some(Boolean)) return replay
   const by = new Map(replay.cars.map((car, index) => [car.name, names[index] || car.name]))
   const name = (old: string) => by.get(old) ?? old
