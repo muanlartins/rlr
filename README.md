@@ -27,7 +27,7 @@ baixar).
 | ← → | Um quadro para trás / para a frente (pausa) |
 | Shift ← → | Cinco segundos para trás / para a frente |
 | 0 | Câmera livre (arraste para girar, role para dar zoom) |
-| S | Liga / desliga o som do jogo (boost, batidas, gols, demolições e torcida) |
+| S | Liga / desliga o som do jogo (boost e motor de cada carro, pulos, batidas, boost pads, gols, demolições e torcida) |
 | 9 | De cima |
 | 1–6 | Segue um jogador com as configurações de câmera dele (ou clique nele no topo) |
 | J | Jogar daqui com o jogador que você está seguindo |
@@ -216,8 +216,9 @@ Champions Field (Day), lê os componentes colocados no mapa e monta
 `assets-src/champions_field_day.glb` (`tools/rl/arena.py`); os nomes
 `CHN_Stadium_*` são do Forbidden Temple, não do Champions Field.
 
-Os sons do replay (boost, batidas e ar da bola, explosão e chifre de gol,
-demolição e torcida) saem dos bancos Wwise do jogo com `pnpm audio`
+Os sons do replay (boost e motor de cada carro, pulos, batidas e ar da bola,
+boost pads, explosão e chifre de gol, demolição, torcida e a contagem dos
+últimos 10 segundos) saem dos bancos Wwise do jogo com `pnpm audio`
 (`tools/rl/extract_audio.py`, precisa de `vgmstream-cli` e `ffmpeg`) e ficam em
 `public/audio/`; o player (`src/audio/sound.ts`) toca tudo a partir do relógio
 do replay. O atalho S liga e desliga.

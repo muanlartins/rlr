@@ -43,7 +43,7 @@ the game's. Read `README.md` for what it does and the credits.
 | `src/replay/parse.worker.ts` | subtr-actor in a worker → `Replay` |
 | `src/replay/sample.ts` | Finding the frame for a time, and smoothing between frames |
 | `src/playback.ts` | The playhead (time, playing, speed); the scene reads it every frame without React |
-| `src/audio/*` | Game sounds (`sound.ts`: `ReplaySound`, Web Audio, fed by the playhead and camera; `soundtrack.tsx`: the scene's `Soundtrack`): boost loop/attack, ball hit/flying/rolling loops, goal horn/explosion/event, demo, crowd bed, pad blips. Toggled by S (`rlr:sound`) |
+| `src/audio/*` | Game sounds (`sound.ts`: `ReplaySound`, Web Audio, fed by the playhead and camera: per-car spatialised boost/engine/supersonic voices, jump/double-jump/dodge one-shots, ball hit/flying/rolling, boost pad pickups, goal horn/explosion/event/cheer, demo, crowd bed and final-ten-seconds countdown; `soundtrack.tsx` passes the camera's position and right axis). Toggled by S (`rlr:sound`) |
 | `src/scene/*` | The arena (`arena.tsx`: lights, sun shadow, sky; `champions.tsx` Champions Field (Day) from the game's own packages, used by `cs_day_p` replays, plus its material/sky shader patches; `sky.tsx` night and day skies; `stadium.tsx` repainted backdrop, `pitch.tsx`/`stands.tsx`/`shell.ts` drawn HD night arena for other maps and modes), cars, ball, boost, effects (`effects.tsx`), cameras (`cameras.tsx`, `follow.ts`, `rlCamera.ts` the game's own ball/car camera, `director.ts`), name tags; shared by the player and the board |
 | `src/ui/*` | Timeline (with the toolbar under it), scoreboard (its players are also the camera switch), announcer, drawing, icons, buttons |
 | `src/studio/*` | The studio: the stream's recording in step with the replay, marks, OBS |
@@ -156,10 +156,20 @@ the game's. Read `README.md` for what it does and the credits.
   ids) -> Sound (type 2; media id at offset 9), and the DIDX order is the vgmstream substream order.
   `Play_Boost_Standard_Loop` = streams 2+3 (3 is the steady loop, 1 the attack); `Play_Ball_Flying_Loop` = 2;
   `Play_Ball_Rolling_Loop` = 3; `Play_GoalEvent_Explosion` = 3/6/8; goal horn CelebrationStadium = stream 24 of
-  `SFX_AMB_CelebrationStadium.bnk`; boost pad pickup events were not found in the obvious banks (pad blips
-  reuse the boost attack). `src/audio/sound.ts` is purely playhead driven: loops (boost, flying/rolling ball,
-  crowd) follow the current frame and camera distance with `setTargetAtTime`; one-shots fire only when the
-  playhead crosses an event while playing forward (not after seek/jump/pause), so scrubbing stays deterministic.
+  `SFX_AMB_CelebrationStadium.bnk`. TAGame's sound cues (609 `Play_*` events) name the rest: `Play_Boost_Pickup_Pad_Local`
+  (`SFX_UI_Boost.bnk` #8), `Play_Car_Movement_Jump/DoubleJump/Dodge` (`SFX_Car_Movements.bnk` #1/#13/#12),
+  `Play_Vehicle_SuperSonic` (`SFX_VehicleElements.bnk` #1), `Play_Vehicle_SuperSonic_Loop` (`SFX_UI_Boost.bnk` #6,
+  trimmed to its loop 0.242–4.186 s), `Play_Engine_pepe` (`SFX_Motor_Pepe.bnk` #2, trimmed to its loop 0.145–2.035 s;
+  the Octane is "Pepe"), `Play_Car_Feline` (`SFX_Motor_Feline.bnk` #2 for the Fennec: Grain's `SFX_REV_Grain.bnk` is a
+  Wwise PLUG chunk vgmstream can't decode), `Play_Impact_Car_Explode` (`SFX_Impacts.bnk` #124), and the crowd's
+  `Play_BG_Crowd_OneShots_GoalApplause_US` (#4) and `Play_BG_Crowd_Countdown_01..10` (#18/154/60/170/10/21/120/55/126/19).
+  `vgmstream-cli -i -o` decodes a substream once (without `-i` it loops it twice plus a 10 s fade).
+  `src/audio/sound.ts` is purely playhead driven: the crowd bed and flying/rolling ball follow the current frame and
+  camera distance with `setTargetAtTime`; each car has its own loop voices (boost jet, engine pitched with speed,
+  supersonic rush) and stereo panning from the camera's right axis; jump/double-jump/dodge/supersonic/boost-start
+  fire on flag or speed edges while playing forward; ball hits, pad pickups and demolitions pan to their places.
+  One-shots fire only when the playhead crosses an event while playing forward (not after seek/jump/pause), so
+  scrubbing stays deterministic; the crowd counts down 10→1 as the match clock crosses each second.
   AudioContext is created on enable and may need a gesture; `pointerdown`/`keydown` listeners resume it, and
   `dispose` bumps a generation so a load in flight from StrictMode's remount can't close/serve a stale context.
 - **Effects and camera feel** (2026-12-25, Luan: the replay camera and ball should look like the game's): `scene/ball.tsx`
