@@ -43,6 +43,9 @@ SKIP_MESH = {
 SKIP_MAT = {"Collision_Mat", "NetGlow_MAT", "CrowdFlag_Mat", "CS_Field_Hexagons_Mat"}
 
 CROWD_TEAMS = (("CS_Crowd_Final_01", 1), ("CS_Crowd_Final_02", 0))
+# The crowd card clouds are authored at 1/2.52 of the level's scale (the unplaced actor is spawned by the crowd logic,
+# so its transform isn't in the placements): fitted against CS_Stairs_Mat's steps, 2.52 seats every card on them.
+CROWD_SCALE = 2.52
 # LED ad ribbons (CS_SeparatedAds in CS_Day_OOB2, whose placement comes from the placed fog-sheet twin in CS_Day_P):
 # the ad texture sheet (Advert_Strip_PC: 4 columns x 2 rows of panels) is mapped onto each ribbon: u scale per ribbon and
 # one row (v * 0.5 + offset).
@@ -238,6 +241,7 @@ class ArenaBuilder:
                 continue
             acc = dict(positions=[], normals=[], tangents=[], uv=[], indices=[], colors=[])
             compose.transform_raw(prims[0], ident, (0.0, 0.0, 0.0), acc)
+            acc["positions"] = [(px * CROWD_SCALE, py * CROWD_SCALE, pz * CROWD_SCALE) for px, py, pz in acc["positions"]]
             for q in range(0, len(acc["positions"]), 4):
                 px, py, pz = acc["positions"][q]
                 h = math.sin(px * 12.9898 + py * 78.233 + pz * 37.719 + team * 3.1) * 43758.5453
