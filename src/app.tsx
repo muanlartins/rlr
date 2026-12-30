@@ -9,7 +9,7 @@ import type { View } from "./scene/cameras"
 import { TEAMS } from "./scene/field"
 import { Scene } from "./scene/scene"
 import { Announcer } from "./ui/announcer"
-import { ArrowIcon, BoardIcon, DirectorIcon, KeysIcon, ReplayIcon, CircleIcon, ClearIcon, FullScreenIcon, GamesIcon, OrbitIcon, OverheadIcon, PenIcon, StudioIcon, TacticIcon } from "./ui/icons"
+import { ArrowIcon, BoardIcon, DirectorIcon, KeysIcon, ReplayIcon, CircleIcon, ClearIcon, FullScreenIcon, GamesIcon, OrbitIcon, OverheadIcon, PenIcon, StudioIcon, TacticIcon, SoundIcon, MuteIcon } from "./ui/icons"
 import { PlayFromHere, Segment, ToolButton } from "./ui/toolbar"
 import { PlayPage, type From } from "./play/play"
 import { BoostGauge } from "./ui/boost"
@@ -365,6 +365,21 @@ function Player({
   const [range, setRange] = useState<[number, number]>()
   const [loop, setLoop] = useState(false)
   const [volume, setVolume] = useState(0.25)
+  // Game sounds (S), remembered across visits; on by default, browsers start them on the first gesture.
+  const [sound, setSound] = useState(() => {
+    try {
+      return localStorage.getItem("rlr:sound") !== "off"
+    } catch {
+      return true
+    }
+  })
+  useEffect(() => {
+    try {
+      localStorage.setItem("rlr:sound", sound ? "on" : "off")
+    } catch {
+      // Remembered for this visit only.
+    }
+  }, [sound])
   // The cars' real hitboxes (H), remembered across visits.
   const [hitbox, setHitbox] = useState(() => {
     try {
@@ -484,6 +499,7 @@ function Player({
         c: () => setTool((current) => (current === "circle" ? undefined : "circle")),
         x: () => setStrokes([]),
         h: () => setHitbox((on) => !on),
+        s: () => setSound((on) => !on),
         Escape: () => setTool(undefined),
         j: () => {
           if (view.kind !== "player") return
@@ -514,7 +530,7 @@ function Player({
   )
   const picture = (
     <>
-      <Scene replay={replay} playback={playback} view={view} tags={tags} covered={covered} hitbox={hitbox} />
+      <Scene replay={replay} playback={playback} view={view} tags={tags} covered={covered} hitbox={hitbox} sound={sound} />
       {replay.cars.map((car, index) => (
         <span
           key={car.id}
@@ -611,6 +627,12 @@ function Player({
       <Segment>
         <ToolButton active={hitbox} onClick={() => setHitbox(!hitbox)} hint="Hitbox: a caixa de verdade de cada carro, a que toca a bola; acende no toque (H)">
           Hitbox
+        </ToolButton>
+      </Segment>
+      <Segment>
+        <ToolButton active={sound} onClick={() => setSound(!sound)} hint="Som do jogo: boost, batidas, gols, demolições e torcida (S)">
+          {sound ? <SoundIcon /> : <MuteIcon />}
+          Som
         </ToolButton>
       </Segment>
       {view.kind === "player" && (

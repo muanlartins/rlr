@@ -129,3 +129,19 @@ export const GamesIcon = () => (
     <path d="M4 3.5h8M5.5 1.75h5" />
   </Icon>
 )
+
+/** Som do jogo: alto-falante com ondas. */
+export const SoundIcon = () => (
+  <Icon>
+    <path d="M2.5 6h2.2L8 3.5v9L4.7 10H2.5z" />
+    <path d="M10.5 5.5a3.5 3.5 0 010 5M12.5 3.5a6.2 6.2 0 010 9" />
+  </Icon>
+)
+
+/** Som desligado. */
+export const MuteIcon = () => (
+  <Icon>
+    <path d="M2.5 6h2.2L8 3.5v9L4.7 10H2.5z" />
+    <path d="M10.5 6l4 4M14.5 6l-4 4" />
+  </Icon>
+)

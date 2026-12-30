@@ -12,7 +12,8 @@
     "techniques": "tools/techniques/run.sh",
     "flights": "tools/rotation/run.sh",
     "marks": "tools/rotation/marks.sh",
-    "shots": "jiti tools/shots/demos.ts"
+    "shots": "jiti tools/shots/demos.ts",
+    "audio": "python3 tools/rl/extract_audio.py"
   },
   "packageManager": "pnpm@11.0.5",
   "dependencies": {

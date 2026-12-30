@@ -43,6 +43,7 @@ the game's. Read `README.md` for what it does and the credits.
 | `src/replay/parse.worker.ts` | subtr-actor in a worker → `Replay` |
 | `src/replay/sample.ts` | Finding the frame for a time, and smoothing between frames |
 | `src/playback.ts` | The playhead (time, playing, speed); the scene reads it every frame without React |
+| `src/audio/*` | Game sounds (`sound.ts`: `ReplaySound`, Web Audio, fed by the playhead and camera; `soundtrack.tsx`: the scene's `Soundtrack`): boost loop/attack, ball hit/flying/rolling loops, goal horn/explosion/event, demo, crowd bed, pad blips. Toggled by S (`rlr:sound`) |
 | `src/scene/*` | The arena (`arena.tsx`: lights, sun shadow, sky; `champions.tsx` Champions Field (Day) from the game's own packages, used by `cs_day_p` replays, plus its material/sky shader patches; `sky.tsx` night and day skies; `stadium.tsx` repainted backdrop, `pitch.tsx`/`stands.tsx`/`shell.ts` drawn HD night arena for other maps and modes), cars, ball, boost, effects (`effects.tsx`), cameras (`cameras.tsx`, `follow.ts`, `director.ts`), name tags; shared by the player and the board |
 | `src/ui/*` | Timeline (with the toolbar under it), scoreboard (its players are also the camera switch), announcer, drawing, icons, buttons |
 | `src/studio/*` | The studio: the stream's recording in step with the replay, marks, OBS |
@@ -58,7 +59,7 @@ the game's. Read `README.md` for what it does and the credits.
 | `tools/teclas/*` | The Windows key recorder for "Do jogo" (`rlr-teclas.ps1`, run by `rlr-teclas.bat`) and `check.ts`, the line-up and fit checked on made-up data (`node_modules/.bin/jiti tools/teclas/check.ts`) |
 | `physics/` | `build.sh` builds RocketSim and `rlr_sim.cpp` (its C interface) into `src/physics/rocketsim.{mjs,wasm}` |
 | `tools/models.mjs` | `pnpm models`: compresses `assets-src/{octane,fennec,ball,champions_field_day}.glb` and extra textures (`noise_clouds`, paint masks, boost cloud) into `public/models`; the repainted backdrop `stadium.glb` is rebuilt only from `assets-src/champions_field.glb` when present |
-| `tools/rl/*` | `pnpm extract`: builds `assets-src/` from Rocket League's own `.upk` packages with UE Viewer: `rlupk.py` reads the encrypted headers, actor placements and material overrides, `patch_upk.py` adapts the chunk table for UE Viewer, `compose.py` assembles the cars, ball and boost cloud/masks, `arena.py` + `arena_bake.mjs` assemble Champions Field (Day) from the `CS_Day_*` packages (with `--arena`), `tex.mjs` shrinks textures (`dropAlpha` keeps RGB masks/normals from being premultiplied to black) |
+| `tools/rl/*` | `pnpm extract`: builds `assets-src/` from Rocket League's own `.upk` packages with UE Viewer: `rlupk.py` reads the encrypted headers, actor placements and material overrides, `patch_upk.py` adapts the chunk table for UE Viewer, `compose.py` assembles the cars, ball and boost cloud/masks, `arena.py` + `arena_bake.mjs` assemble Champions Field (Day) from the `CS_Day_*` packages (with `--arena`), `extract_audio.py` (`pnpm audio`) decodes the Wwise `.bnk` sounds to `public/audio/*.ogg`, `tex.mjs` shrinks textures (`dropAlpha` keeps RGB masks/normals from being premultiplied to black) |
 
 ## Conventions that bite
 
@@ -119,6 +120,20 @@ the game's. Read `README.md` for what it does and the credits.
   into vertex colours with a `crowd_person.webp` silhouette. The arena shares `Look` (N8AO/bloom/ACES/vignette);
   skip the night `Environment` for the day arena (its bright lightformers wash the colours out). Cars, wheels, ball and
   boost cloud are the game's own assets too; physics walls stay the RLBot-measured `physics/arena-mesh.ts`.
+- **Game sounds** (2026-12-30): `tools/rl/extract_audio.py` (`pnpm audio`) writes `public/audio/*.ogg`,
+  committed. To find which substream of a Wwise bank (`vgmstream-cli -s N`) is an event: Wwise event ids in
+  the `.bnk` HIRC are the **FNV-1 32-bit hash** (not FNV-1a) of the lower-case event name from the `.upk`
+  sound cue, e.g. `Play_Impact_Ball` = `0xbba96268`, `Play_Boost_Standard_Loop` = `0xb017a6aa`; follow
+  Event -> Action (type 3, target at body offset 6) -> containers (types 5/6/9; scan their bodies for child
+  ids) -> Sound (type 2; media id at offset 9), and the DIDX order is the vgmstream substream order.
+  `Play_Boost_Standard_Loop` = streams 2+3 (3 is the steady loop, 1 the attack); `Play_Ball_Flying_Loop` = 2;
+  `Play_Ball_Rolling_Loop` = 3; `Play_GoalEvent_Explosion` = 3/6/8; goal horn CelebrationStadium = stream 24 of
+  `SFX_AMB_CelebrationStadium.bnk`; boost pad pickup events were not found in the obvious banks (pad blips
+  reuse the boost attack). `src/audio/sound.ts` is purely playhead driven: loops (boost, flying/rolling ball,
+  crowd) follow the current frame and camera distance with `setTargetAtTime`; one-shots fire only when the
+  playhead crosses an event while playing forward (not after seek/jump/pause), so scrubbing stays deterministic.
+  AudioContext is created on enable and may need a gesture; `pointerdown`/`keydown` listeners resume it, and
+  `dispose` bumps a generation so a load in flight from StrictMode's remount can't close/serve a stale context.
 - **Effects and camera feel** (2026-12-25, Luan: the replay camera and ball should look like the game's): `scene/ball.tsx`
   draws a camera-facing speed ribbon built from the replay's past positions (read back per frame, like the trail goals),
   a supersonic halo, a floor ring and soft blob shadow under the ball, and casts the ball's own shadow; `scene/effects.tsx`
@@ -586,7 +601,7 @@ the game's. Read `README.md` for what it does and the credits.
 
 `pnpm exec tsc` and `pnpm build`. To rebuild models from the installed game:
 `pnpm extract` (needs UE Viewer's `umodel_64.exe` in `tools/_umodel/win32/`, see
-`tools/rl/extract.py`; `pnpm extract --arena` also exports Champions Field (Day) and builds the arena GLB), then `pnpm models`. To check the wheel assemblies, camera
+`tools/rl/extract.py`; `pnpm extract --arena` also exports Champions Field (Day) and builds the arena GLB), then `pnpm models`; `pnpm audio` rebuilds `public/audio` with `vgmstream-cli` and `ffmpeg`. To check the wheel assemblies, camera
 and walls run `node tools/check-wheels.mjs`, `node_modules/.bin/jiti tools/check-camera.ts`
 and `node_modules/.bin/jiti tools/check-shell.ts`. For pictures, a headless browser renders the
 WebGL only with `--use-angle=swiftshader --enable-unsafe-swiftshader`.

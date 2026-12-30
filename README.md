@@ -27,6 +27,7 @@ baixar).
 | ← → | Um quadro para trás / para a frente (pausa) |
 | Shift ← → | Cinco segundos para trás / para a frente |
 | 0 | Câmera livre (arraste para girar, role para dar zoom) |
+| S | Liga / desliga o som do jogo (boost, batidas, gols, demolições e torcida) |
 | 9 | De cima |
 | 1–6 | Segue um jogador com as configurações de câmera dele (ou clique nele no topo) |
 | J | Jogar daqui com o jogador que você está seguindo |
@@ -215,13 +216,19 @@ Champions Field (Day), lê os componentes colocados no mapa e monta
 `assets-src/champions_field_day.glb` (`tools/rl/arena.py`); os nomes
 `CHN_Stadium_*` são do Forbidden Temple, não do Champions Field.
 
+Os sons do replay (boost, batidas e ar da bola, explosão e chifre de gol,
+demolição e torcida) saem dos bancos Wwise do jogo com `pnpm audio`
+(`tools/rl/extract_audio.py`, precisa de `vgmstream-cli` e `ffmpeg`) e ficam em
+`public/audio/`; o player (`src/audio/sound.ts`) toca tudo a partir do relógio
+do replay. O atalho S liga e desliga.
+
 ## Créditos
 
 - Modelos do Octane, do Fennec, da bola, rodas, texturas de pintura, nuvem do
-  boost e o estádio Champions Field (Day): arquivos do Rocket League
-  (Psyonix/Epic Games), extraídos da instalação do jogo com o
-  [UE Viewer](https://www.gildor.org/projects/umodel) (MIT) e convertidos por
-  `tools/rl/`.
+  boost e o estádio Champions Field (Day), e os efeitos sonoros do replay:
+  arquivos do Rocket League (Psyonix/Epic Games), extraídos da instalação do
+  jogo com o [UE Viewer](https://www.gildor.org/projects/umodel) (MIT) e
+  convertidos por `tools/rl/` (e `vgmstream-cli` para os bancos Wwise).
 - Estádio (fundos e arquibancadas): [Champions Field](https://sketchfab.com/3d-models/champions-field-rocket-league-stadium-6ea5ee0502ae432fbac3a4f8aaab61a5)
   por Prabhu Ram, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/),
   repintado, e com o campo trocado por um desenhado nas medidas do jogo.

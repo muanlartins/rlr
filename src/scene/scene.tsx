@@ -1,6 +1,7 @@
 import { useFrame } from "@react-three/fiber"
 import { Suspense, type RefObject } from "react"
 import { Quaternion } from "three"
+import { Soundtrack } from "../audio/soundtrack"
 import type { Playback } from "../playback"
 import type { Replay } from "../replay/model"
 import { momentAt, poseAt } from "../replay/sample"
@@ -25,6 +26,7 @@ export function Scene({
   tags,
   covered = 0,
   hitbox = false,
+  sound = true,
 }: {
   replay: Replay
   playback: Playback
@@ -34,10 +36,13 @@ export function Scene({
   covered?: number
   /** Draw each car's real hitbox. */
   hitbox?: boolean
+  /** Play the game's sounds with the replay. */
+  sound?: boolean
 }) {
   return (
     <Arena arena={/^cs_day_p$/i.test(replay.map) ? "champions-day" : "drawn"}>
       <Clock playback={playback} />
+      <Soundtrack replay={replay} playback={playback} on={sound} />
       <Suspense fallback={null}>
         <Pads replay={replay} playback={playback} />
         <Ball replay={replay} playback={playback} />
