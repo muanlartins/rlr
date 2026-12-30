@@ -193,11 +193,16 @@ the game's. Read `README.md` for what it does and the credits.
   secondary, and blue is the glass (the diffuse is black there, so `car.tsx` keeps
   it dark and glossy rather than painting it); `car.tsx` mixes them in
   `onBeforeCompile`. Painted bodies are `MeshPhysicalMaterial`s with a clear coat
-  (`clearcoat` 1, `clearcoatRoughness` 0.06) over a slightly metallic paint base
-  (metalness 0.35, roughness 0.42, `envMapIntensity` 2.2); the day arena adds a small
-  `Environment` (sky sphere, turf ground, bright sun sphere, `environmentIntensity`
-  0.35) so the paint, glass and stadium metals reflect the daylight without washing
-  the arena out. Chassis parts glow through their emissive map: the Octane's
+  (`clearcoat` 1, `clearcoatRoughness` 0.045) over a slightly metallic paint base
+  (metalness 0.28, roughness 0.38, `envMapIntensity` 2.6); the glass mask becomes a
+  smooth non-metallic dielectric mirror (roughness 0.045, metalness 0) so the sky
+  reflects off it. The day arena's `DayEnvironment` (`arena.tsx`): a sky-gradient
+  sphere, a painted cylinder around the horizon (stands dotted with a colourful
+  crowd, LED ad boards, wall, turf), green ground and a small HDR sun sphere in the
+  scene's sun direction, `environmentIntensity` 0.45, so the paint, glass and metals
+  reflect the stadium. The stock wheel diffuse is very dark (mean ~0.03): `car.tsx`
+  lifts it (colour 7.5, metalness 0.45, roughness 0.38, `envMapIntensity` 2.2) so
+  rims read as metal and tyres as rubber. Chassis parts glow through their emissive map: the Octane's
   `Pepe_Parts_RGB` is already colour; the Fennec's `Chassis_Grain_PBR` only has
   the rear-light mask in its alpha, which `tex.mjs` (`alphaToRgb`) bakes red into
   `chassis_grain_emit.webp`. The Fennec's lenses are the `Body_Grain_Lenses_SM`

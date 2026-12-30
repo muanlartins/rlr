@@ -120,7 +120,7 @@ function build(scene: Object3D, team: 0 | 1, mask: Texture) {
       material.onBeforeCompile = (shader) => {
         Object.assign(shader.uniforms, uniforms)
         shader.fragmentShader = shader.fragmentShader
-          .replace("#include <common>", "#include <common>\nuniform sampler2D uMask;\nuniform vec3 uPrimary;\nuniform vec3 uSecondary;")
+          .replace("#include <common>", "#include <common>\nuniform sampler2D uMask;\nuniform vec3 uPrimary;\nuniform vec3 uSecondary;\nfloat rlrGlass = 0.0;")
           .replace(
             "#include <map_fragment>",
             `#include <map_fragment>
@@ -132,23 +132,33 @@ function build(scene: Object3D, team: 0 | 1, mask: Texture) {
             vec3 paint = mix(uPrimary, uSecondary, accentW);
             vec3 painted = paint * lum * 1.15;
             diffuseColor.rgb = mix(diffuseColor.rgb, painted, primaryW);
-            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.014, 0.02), glassW);`,
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.014, 0.02), glassW);
+            rlrGlass = glassW;`,
           )
+          // Glass is a dark dielectric mirror: smooth, non-metallic, so the sky and stadium reflect off it.
+          .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.045, rlrGlass);")
+          .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.0, rlrGlass);")
       }
       material.customProgramCacheKey = () => "rlr-painted-body"
       material.color.set("#ffffff")
       // Glossy paint finish: a tinted metallic base under a sharp clear coat so the sky and sun glint off the paint.
-      material.metalness = 0.35
-      material.roughness = 0.42
+      material.metalness = 0.28
+      material.roughness = 0.38
       const physical = material as MeshPhysicalMaterial
       physical.clearcoat = 1
-      physical.clearcoatRoughness = 0.06
-      material.envMapIntensity = 2.2
+      physical.clearcoatRoughness = 0.045
+      material.envMapIntensity = 2.6
     } else if (/Chassis/.test(material.name)) {
-      material.envMapIntensity = 2.0
+      material.envMapIntensity = 2.4
       if (material.emissiveMap) material.emissiveIntensity = 1.6
+    } else if (/Wheel/.test(material.name)) {
+      // The stock wheel diffuse (OEM_D) is very dark: lift it so the rims read as metal and the tyre as rubber.
+      material.color.setRGB(7.5, 7.5, 7.8)
+      material.metalness = 0.45
+      material.roughness = 0.38
+      material.envMapIntensity = 2.2
     } else {
-      material.envMapIntensity = Math.max(material.envMapIntensity, 1.5)
+      material.envMapIntensity = Math.max(material.envMapIntensity, 1.8)
     }
     mesh.material = material
     mesh.castShadow = true
