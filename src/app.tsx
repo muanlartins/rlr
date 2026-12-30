@@ -22,7 +22,7 @@ import { toReplay } from "./studio/sync"
 import { INKS, Sketch, type Stroke, type Tool } from "./ui/sketch"
 import { clock, GOAL_LEAD, Timeline } from "./ui/timeline"
 import { GamesPanel } from "./ui/games"
-import { PONTE, renamed } from "./ponte"
+import { PONTE, renamed, renameInPlace } from "./ponte"
 import { relayState, replayUrl, START, TELAO, telaoScale, type RelayReplay } from "./telao"
 
 type State = { status: "empty" } | { status: "loading"; name: string } | { status: "error"; message: string } | { status: "ready"; replay: Replay }
@@ -106,6 +106,9 @@ export function App({ onTechniques, onRotation, onShots }: { onTechniques: (file
   useEffect(() => {
     if (PONTE) window.__rlrOpen = (bytes, name) => void open(Promise.resolve(bytes), name)
   }, [open])
+  useEffect(() => {
+    if (PONTE) window.__rlrError = state.status === "error" ? state.message : ""
+  }, [state])
 
   // ?replay=<url> opens a replay straight away.
   useEffect(() => {
@@ -460,9 +463,14 @@ function Player({
     [playback],
   )
 
+  const [, setRenames] = useState(0)
   useEffect(() => {
     if (!PONTE) return
-    const ponte = { replay, playback, setView, setTool, setInk, clear: () => setStrokes([]) }
+    const rename = (names: string[]) => {
+      renameInPlace(replay, names)
+      setRenames((times) => times + 1)
+    }
+    const ponte = { replay, playback, setView, setTool, setInk, clear: () => setStrokes([]), rename }
     window.__rlr = ponte
     return () => {
       if (window.__rlr === ponte) window.__rlr = undefined
