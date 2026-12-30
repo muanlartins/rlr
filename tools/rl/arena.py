@@ -34,7 +34,7 @@ CONFIGS = [
 # the replay already draws from the physics.
 SKIP_MESH = {
     "0", "Circle_Sprite", "Body_OctaneWheels_SM", "CloudPlane", "SkyDome01", "Plane32768", "Plane",
-    "BigScreen_Shades", "CS_SeparatedAds", "CS_FieldFog_Day_01", "FogCylinder",
+    "BigScreen_Shades", "CS_FieldFog_Day_01", "FogCylinder",
     "FieldSpotLights_Team1_Combined", "FieldSpotLights_Team2_Combined",
     "City_OOB_A", "CityGround_01", "WavyFlagPatch",
     "CS_FieldGlow_01", "CS_StadiumLightBar", "BoostPads_01_Combined", "BoostPads_02_Combined",
@@ -43,6 +43,15 @@ SKIP_MESH = {
 SKIP_MAT = {"Collision_Mat", "NetGlow_MAT", "CrowdFlag_Mat", "CS_Field_Hexagons_Mat"}
 
 CROWD_TEAMS = (("CS_Crowd_Final_01", 1), ("CS_Crowd_Final_02", 0))
+# LED ad ribbons (CS_SeparatedAds in CS_Day_OOB2, whose placement comes from the placed fog-sheet twin in CS_Day_P):
+# the ad texture sheet (Advert_Strip_PC: 4 columns x 2 rows of panels) is mapped onto each ribbon: u scale per ribbon and
+# one row (v * 0.5 + offset).
+AD_SCREENS = {
+    "TC_AdScreen_MIC": (0.5, 0.5, 0.0),
+    "TC_AdScreen_02_MIC": (1.0, 0.5, 0.5),
+    "TC_AdScreen_03_MIC": (0.5, 0.5, 0.0),
+    "TC_AdScreen_04_MIC": (1.0, 0.5, 0.5),
+}
 CROWD_PALETTE = [
     (0.16, 0.42, 1.0), (1.0, 0.48, 0.14), (0.95, 0.95, 1.0), (1.0, 0.8, 0.25),
     (0.9, 0.22, 0.18), (0.16, 0.82, 0.85), (0.56, 0.32, 0.9), (0.35, 0.78, 0.35),
@@ -146,15 +155,36 @@ class ArenaBuilder:
             spec.update(diffuse=self.queue_texture("CS_TentFabric_D", "cs_oob2"), base_color=[0.72, 0.75, 0.8, 1],
                         metallic=0.1, roughness=0.8)
         elif name == "MIC_CS_Trim02":
-            spec.update(diffuse=None, base_color=[0.78, 0.8, 0.84, 1], metallic=0.55, roughness=0.36)
+            spec.update(diffuse=None, base_color=[0.34, 0.37, 0.44, 1], metallic=0.5, roughness=0.42)
         elif name == "MIC_CS_Trim02_Brushed":
-            spec.update(diffuse=None, base_color=[0.42, 0.45, 0.52, 1], metallic=0.7, roughness=0.32)
+            spec.update(diffuse=None, base_color=[0.28, 0.31, 0.38, 1], metallic=0.65, roughness=0.36)
         elif name.startswith("MAT_CS_Trim02"):
-            spec.update(diffuse=None, base_color=[0.42, 0.44, 0.5, 1], metallic=0.5, roughness=0.45)
+            spec.update(diffuse=None, base_color=[0.28, 0.31, 0.37, 1], metallic=0.5, roughness=0.45)
+        elif name == "CS_Stairs_Mat":
+            # The terraced seating: Stairs_Pack is a shading mask (risers dark, step edges bright, seat accents in B),
+            # baked into a dark blue-grey base by arena_bake.mjs.
+            spec.update(diffuse=self.tex_dir / "cs_stairs_base.webp", normal=self.queue_texture(norm, tag),
+                        base_color=[1, 1, 1, 1], metallic=0.05, roughness=0.8)
         elif name.startswith("TC_FieldTrimGlow") or name.startswith("TC_AdTrimGlow"):
-            # LED strips: Projectile_Mask_T is the pattern; the viewer tints it blue or orange by half.
-            spec.update(diffuse=None, base_color=[0.1, 0.15, 0.25, 1], emissive=[1, 1, 1],
-                        emissive_tex=self.queue_texture("Projectile_Mask_T"), roughness=0.4, metallic=0.2)
+            # LED strips: Projectile_Mask_T is the pattern (or a plain tinted strip); the viewer tints it blue or orange
+            # by half.
+            if name == "TC_AdTrimGlow_MIC":
+                spec.update(diffuse=None, base_color=[0.08, 0.1, 0.16, 1], emissive=[1, 1, 1], roughness=0.4, metallic=0.1)
+            else:
+                spec.update(diffuse=None, base_color=[0.1, 0.15, 0.25, 1], emissive=[1, 1, 1],
+                            emissive_tex=self.queue_texture("Projectile_Mask_T"), roughness=0.4, metallic=0.2)
+        elif name in AD_SCREENS:
+            # The LED ad ribbons' panels (ROCKET LEAGUE / PSYONIX on honeycomb blue); emissive so they read as lit screens.
+            ad = self.queue_texture("Advert_Strip_PC", tag, size=2048)
+            spec.update(diffuse=ad, normal=None, emissive_tex=ad, emissive=[1.05, 1.05, 1.05], base_color=[1, 1, 1, 1],
+                        metallic=0.0, roughness=0.55, double_sided=True)
+        elif name == "CS_CornerArrows_MAT":
+            # The big chevron boards around the field wall: white arrows (LEDArrow_T) that glow in the team's colour.
+            led = self.queue_texture("LEDArrow_T", tag)
+            spec.update(diffuse=led, normal=None, emissive_tex=led, emissive=[1, 1, 1], base_color=[1, 1, 1, 1],
+                        metallic=0.0, roughness=0.5)
+        elif name == "CS_SeparatedAds_Frame_Mat":
+            spec.update(diffuse=None, base_color=[0.14, 0.16, 0.2, 1], metallic=0.45, roughness=0.42)
         elif name == "CS_StadiumLights_MAT":
             spec.update(diffuse=None, base_color=[1, 0.97, 0.9, 1], emissive=[3.2, 3.0, 2.6], metallic=0.0, roughness=0.3)
         elif name == "CS_LCD_glow_MAT":
@@ -218,9 +248,19 @@ class ArenaBuilder:
                 elif h < 0.55:
                     c = CROWD_PALETTE[2]
                 shade = 0.65 + 0.5 * ((h * 17.3) % 1.0)
-                col = (c[0] * shade, c[1] * shade, c[2] * shade)
+                # Vertex colours are linear in glTF; square the sRGB palette so the crowd reads as saturated in the output.
+                col = ((c[0] * shade) ** 2.2, (c[1] * shade) ** 2.2, (c[2] * shade) ** 2.2)
                 acc["colors"].extend([col] * min(4, len(acc["positions"]) - q))
             buckets[("crowd", f"Crowd_Team{team + 1}")] = acc
+
+    def ad_placement(self):
+        """The placed CS_SeparatedAds fog-sheet twin in CS_Day_P gives the ad ribbons' transform in CS_Day_OOB2."""
+        p = self.raw / "cs_p" / "components.json"
+        if p.exists():
+            for comp in json.loads(p.read_text())["components"]:
+                if comp.get("mesh") == "CS_SeparatedAds" and comp.get("placed") and comp.get("materials", [None])[0] == "BigAd_FogSheets_Mat":
+                    return comp
+        return dict(translation=[686.0, 0.0, 10.0], rotation=[0, 0, 0], scale=[0.995, 0.995, 0.995])
 
     def build(self, out_path):
         buckets = {}
@@ -229,11 +269,17 @@ class ArenaBuilder:
             if not comps_path.exists():
                 raise SystemExit(f"missing {comps_path}; run extract.py --arena first")
             for comp in json.loads(comps_path.read_text())["components"]:
-                if not comp.get("placed"):
-                    continue
                 mesh_name = comp["mesh"]
                 if mesh_name in SKIP_MESH:
                     continue
+                if mesh_name == "CS_SeparatedAds" and tag != "cs_oob2":
+                    continue
+                if not comp.get("placed"):
+                    if tag == "cs_oob2" and mesh_name == "CS_SeparatedAds":
+                        twin = self.ad_placement()
+                        comp = dict(comp, translation=twin["translation"], rotation=twin["rotation"], scale=twin["scale"])
+                    else:
+                        continue
                 if comp["materials"] and all(m in SKIP_MAT or m == "Collision_Mat" for m in comp["materials"]):
                     continue
                 meshes = self.mesh(tag, mesh_name)
@@ -256,7 +302,13 @@ class ArenaBuilder:
                     acc = buckets.get(key)
                     if acc is None:
                         acc = buckets[key] = dict(positions=[], normals=[], tangents=[], uv=[], indices=[])
+                    uv_start = len(acc["uv"])
                     compose.transform_raw(prim, m, t, acc)
+                    if mesh_name == "CS_SeparatedAds" and mat_name in AD_SCREENS:
+                        su, sv, ov = AD_SCREENS[mat_name]
+                        for k in range(uv_start, len(acc["uv"])):
+                            u, v = acc["uv"][k]
+                            acc["uv"][k] = (u * su, v * sv + ov)
         self.crowd(buckets)
         resolved = []
         for (tag, name), acc in buckets.items():
@@ -265,7 +317,7 @@ class ArenaBuilder:
             if tag == "crowd":
                 spec = dict(
                     name=name, diffuse=self.tex_dir / "crowd_person.webp", normal=None, base_color=[1, 1, 1, 1],
-                    metallic=0.0, roughness=0.95, alpha_mode="MASK", alpha_cutoff=0.45, double_sided=True,
+                    metallic=0.0, roughness=0.95, alpha_mode="MASK", alpha_cutoff=0.12, double_sided=True,
                     emissive=None, emissive_tex=None,
                 )
             else:

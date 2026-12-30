@@ -27,7 +27,7 @@ const TEAM_SIDE = "smoothstep(-28.0, 28.0, vArenaWorld.z)"
 
 const GRASS = /CS_GroomedGrass_Team|CS_Grass_Base_MIC|CS_Grass_LOD_Team/
 const TRIM_GLOW = /:(MIC_CS_Trim01|MIC_CS_GC_Trim01)$/
-const TEAM_STRIPS = /:(TC_FieldTrimGlow|TC_AdTrimGlow|CS_LCD_glow_MAT)/
+const TEAM_STRIPS = /:(TC_FieldTrimGlow|TC_AdTrimGlow|CS_LCD_glow_MAT|CS_CornerArrows_MAT)/
 
 /**
  * The turf, composed in world space from the game's own textures:
@@ -152,6 +152,11 @@ export function prepareChampionsScene(
       patchTeamGlow(material, 1.7)
     } else if (TEAM_STRIPS.test(name)) {
       patchTeamGlow(material, 1.5)
+    }
+    if (/TC_AdScreen/.test(name)) {
+      // The LED ribbons are seen at grazing angles: without anisotropic filtering the mips blur the ads to blue.
+      if (material.map) { material.map.anisotropy = 16; material.map.needsUpdate = true }
+      if (material.emissiveMap) { material.emissiveMap.anisotropy = 16; material.emissiveMap.needsUpdate = true }
     }
     if (material.transparent) {
       material.depthWrite = false

@@ -22,7 +22,7 @@ async function bakeTrim() {
   const { data, info } = await sharp(src).raw().toBuffer({ resolveWithObject: true })
   const W = info.width, H = info.height, C = info.channels
   const base = Buffer.alloc(W * H * 3), emit = Buffer.alloc(W * H * 3)
-  const primary = [0.48, 0.46, 0.55], secondary = [0.56, 0.58, 0.64]
+  const primary = [0.24, 0.23, 0.30], secondary = [0.30, 0.33, 0.40]
   for (let i = 0; i < W * H; i++) {
     const r = data[i * C] / 255, b = data[i * C + 2] / 255
     const shade = 0.55 + 0.75 * r
@@ -34,6 +34,23 @@ async function bakeTrim() {
   }
   await sharp(base, { raw: { width: W, height: H, channels: 3 } }).resize(1024, 1024).webp({ quality: 86 }).toFile(join(texDir, "cs_trim01_base.webp"))
   await sharp(emit, { raw: { width: W, height: H, channels: 3 } }).resize(1024, 1024).webp({ quality: 86 }).toFile(join(texDir, "cs_trim01_emit.webp"))
+}
+
+async function bakeStairs() {
+  const src = join(raw, "cs_oob2/CS_Day_OOB2/Texture2D/Stairs_Pack.png")
+  if (!existsSync(src)) return
+  const { data, info } = await sharp(src).raw().toBuffer({ resolveWithObject: true })
+  const C = info.channels
+  const out = Buffer.alloc(info.width * info.height * 3)
+  for (let i = 0; i < info.width * info.height; i++) {
+    const r = data[i * C] / 255, g = data[i * C + 1] / 255, b = data[i * C + 2] / 255
+    const lum = 0.34 + 0.5 * r + 0.42 * g
+    const seat = 0.06 * b
+    out[i * 3] = Math.round(255 * Math.min(1, 0.235 * lum + seat * 0.8))
+    out[i * 3 + 1] = Math.round(255 * Math.min(1, 0.255 * lum + seat * 0.9))
+    out[i * 3 + 2] = Math.round(255 * Math.min(1, 0.325 * lum + seat * 1.2))
+  }
+  await sharp(out, { raw: { width: info.width, height: info.height, channels: 3 } }).webp({ quality: 88 }).toFile(join(texDir, "cs_stairs_base.webp"))
 }
 
 async function bakeCrowd() {
@@ -58,6 +75,7 @@ async function bakeSky() {
 }
 
 await bakeTrim()
+await bakeStairs()
 await bakeCrowd()
 await bakeSky()
 console.log("arena bake: done")

@@ -123,10 +123,17 @@ the game's. Read `README.md` for what it does and the credits.
   painted zones take the team colour by half (blue z<0, orange z>0), lines stay white. Team tint also applies to
   `TC_FieldTrimGlow*`/`CS_LCD_glow_MAT` and trim glow (all blue on Blue's half z<0 and orange on Orange's z>0).
   `champions.tsx` disables arena shadow casting, and the spectator card clouds `CS_Crowd_Final_01/02` are world-placed
-  from `CS_Day_P` (not in the mesh collectors) and coloured per card into vertex colours with a `crowd_person.webp`
-  silhouette. The arena shares `Look` (N8AO/bloom/ACES/vignette); skip the night `Environment` for the day arena (its
-  bright lightformers wash the colours out). Cars, wheels, ball and boost cloud are the game's own assets too; physics
-  walls stay the RLBot-measured `physics/arena-mesh.ts`.
+  from `CS_Day_P` (not in the mesh collectors) and coloured per card into vertex colours (squared to linear from the
+  sRGB palette) with a `crowd_person.webp` silhouette and a low alpha cutoff (0.12) so the cards survive mipmapping at
+  distance. The LED ad ribbons are the `CS_Day_OOB2` `CS_SeparatedAds` mesh (unplaced there; given the transform of
+  its placed fog-sheet twin in `CS_Day_P`) with its `TC_AdScreen_*` materials mapped to rows of `Advert_Strip_PC`
+  (emissive, double-sided, anisotropic in `champions.tsx`); the big chevron boards (`CS_CornerArrows_MAT`, texture
+  `LEDArrow_T`) glow in the team colour via the `TEAM_STRIPS` patch; the terraced seating (`CS_Stairs_Mat`) is baked
+  from the `Stairs_Pack` shade mask into a dark blue-grey base (`cs_stairs_base.webp`), and the stadium trim base and
+  `MIC_CS_Trim02`/`MAT_CS_Trim02*` metals are dark steel rather than the bright grey they first had. The arena shares
+  `Look` (N8AO/bloom/ACES/vignette); skip the night `Environment` for the day arena (its bright lightformers wash the
+  colours out). Cars, wheels, ball and boost cloud are the game's own assets too; physics walls stay the
+  RLBot-measured `physics/arena-mesh.ts`.
 - **Game sounds** (2026-12-30): `tools/rl/extract_audio.py` (`pnpm audio`) writes `public/audio/*.ogg`,
   committed. To find which substream of a Wwise bank (`vgmstream-cli -s N`) is an event: Wwise event ids in
   the `.bnk` HIRC are the **FNV-1 32-bit hash** (not FNV-1a) of the lower-case event name from the `.upk`
