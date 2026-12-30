@@ -469,7 +469,7 @@ the game's. Read `README.md` for what it does and the credits.
   coarse spin and the clocks' line-up. Flips, double jumps, free air roll and walls aren't modelled; two flights
   outside the test (one against the side wall, one a hop barely off the floor) don't fit.
 - Cameras (Luan, 2026-12-03: the feel of the game): every view starts where the game's ball cam would be with his
-  settings (`CAMERA` in `play.tsx`), on the line from the ball through the car (`ballCam` in `rig.tsx`, the same
+  settings (`CAMERA` in `scene/presets.ts`), on the line from the ball through the car (`ballCam` in `rig.tsx`, the same
   sums as `Follow`), with the game's height of view (110° across a 16:9 screen, whatever the canvas's shape).
   Turning in place, ball cam doesn't move, so neither does the camera; dragging still orbits. Car cam (ball cam
   off) isn't offered: how the game's follows a car's pitch in the air isn't known here, and `Follow` only keeps
