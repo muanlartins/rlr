@@ -140,6 +140,28 @@ function patchTeamGlow(material: MeshStandardMaterial, gain: number) {
   material.needsUpdate = true
 }
 
+/**
+ * LED trim tubes (`TC_FieldTrimGlow*`): the game's strips are mapped with a dark moving pattern (`Projectile_Mask_T`,
+ * mean ~0.04), so a plain emissive multiply leaves them nearly black. Draw them as bright team-coloured light with
+ * the mask only modulating it (0.7 base + pattern).
+ */
+function patchTeamStrip(material: MeshStandardMaterial, gain: number) {
+  material.onBeforeCompile = (shader) => {
+    worldVarying(shader)
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <emissivemap_fragment>",
+      `#include <emissivemap_fragment>
+      {
+        vec3 arenaEmissive = mix(vec3(0.08, 0.36, 1.55), vec3(1.70, 0.38, 0.05), ${TEAM_SIDE});
+        float trimMask = clamp(dot(totalEmissiveRadiance, vec3(0.3333)) , 0.0, 1.0);
+        totalEmissiveRadiance = arenaEmissive * (0.68 + 0.75 * trimMask) * ${gain.toFixed(2)};
+      }`,
+    )
+  }
+  material.customProgramCacheKey = () => `rlr-arena-strip-${gain}`
+  material.needsUpdate = true
+}
+
 /** Applies the viewer's material patches to the arena scene (in place). */
 export function prepareChampionsScene(
   scene: Object3D,
@@ -157,6 +179,8 @@ export function prepareChampionsScene(
       patchGrass(material, pattern, mask, grain, grainMask, blades, light)
     } else if (TRIM_GLOW.test(name) && material.emissiveMap) {
       patchTeamGlow(material, 1.7)
+    } else if (/:(TC_FieldTrimGlow_\d+_MIC)$/.test(name)) {
+      patchTeamStrip(material, 1.35)
     } else if (TEAM_STRIPS.test(name)) {
       patchTeamGlow(material, 1.5)
     } else if (/CS_ForceField_HexGage_Day_MIC$/.test(name)) {
@@ -264,7 +288,7 @@ const FORCEFIELD_FRAGMENT = /* glsl */ `
     float dBall = distance(vWorld, uBall);
     float nearBall = exp(-dBall * dBall / 16.0);
     float lift = mix(0.55, 1.0, smoothstep(21.0, 4.0, vWorld.y));
-    float glow = line * (0.07 + 0.06 * lift + 0.45 * nearBall);
+    float glow = line * (0.035 + 0.035 * lift + 0.42 * nearBall);
     vec3 col = tint * glow + tint * (fres * 0.10 + 0.006);
     gl_FragColor = vec4(col, 1.0);
   }

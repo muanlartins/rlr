@@ -142,7 +142,9 @@ the game's. Read `README.md` for what it does and the credits.
   for the board and practice pages). The LED ad ribbons are the `CS_Day_OOB2` `CS_SeparatedAds` mesh (unplaced there; given the transform of
   its placed fog-sheet twin in `CS_Day_P`) with its `TC_AdScreen_*` materials mapped to rows of `Advert_Strip_PC`
   (emissive, double-sided, anisotropic in `champions.tsx`); the big chevron boards (`CS_CornerArrows_MAT`, texture
-  `LEDArrow_T`) glow in the team colour via the `TEAM_STRIPS` patch; the terraced seating (`CS_Stairs_Mat`) is baked
+  `LEDArrow_T`) glow in the team colour via the `TEAM_STRIPS` patch; the LED trim tubes (`TC_FieldTrimGlow_*`) are
+  drawn as bright team neon with the dark `Projectile_Mask_T` only modulating them (`patchTeamStrip`, 0.68 base);
+  the terraced seating (`CS_Stairs_Mat`) is baked
   from the `Stairs_Pack` shade mask into a dark blue-grey base (`cs_stairs_base.webp`), and the stadium trim base and
   `MIC_CS_Trim02`/`MAT_CS_Trim02*` metals are dark steel rather than the bright grey they first had. The arena shares
   `Look` (N8AO/bloom/ACES/vignette); skip the night `Environment` for the day arena (its bright lightformers wash the
