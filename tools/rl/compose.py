@@ -495,10 +495,10 @@ WHEEL_JOINTS = {
         "BR": [-0.343206, -0.0431982, 0.26595],
     },
     "fennec": {
-        "FL": [0.531952, -0.061244, -0.237132],
-        "FR": [0.531952, -0.061244, 0.237133],
-        "BL": [-0.353402, -0.0614484, -0.22655],
-        "BR": [-0.353402, -0.0614484, 0.22655],
+        "FL": [0.488139, -0.0611165, -0.269291],
+        "FR": [0.488139, -0.0611165, 0.269291],
+        "BL": [-0.365145, -0.0465027, -0.28622],
+        "BR": [-0.365145, -0.0465025, 0.286221],
     },
 }
 
@@ -516,25 +516,23 @@ def car_material_specs(lib, kind):
                                       base_color=[1, 1, 1, 1], emissive=[1, 1, 1], metallic=0.55, roughness=0.45,
                                       alpha_mode="OPAQUE", double_sided=False),
         }
+    # Fennec: the game's "Grain" body package (body_grain_SF.upk), not "Feline" (another car).
+    # Chassis_Grain_PBR's alpha channel is the rear-light mask (blue in RGB is just the pack's third channel).
+    emit = None
+    pbr = lib.textures.get("Chassis_Grain_PBR")
+    if pbr:
+        emit = lib.tex_dir / "chassis_grain_emit.webp"
+        lib.tex_queue[str(emit)] = dict(src=str(pbr), dst=str(emit), size=512, quality=90, alphaToRgb=[1.0, 0.12, 0.05])
     return {
-        "MIC_Body_Feline": dict(name="MIC_Body_Feline", diffuse=lib.texture("Feline_Body_D", 2048),
-                                normal=lib.texture("Blank_N", 1024), base_color=[1, 1, 1, 1],
-                                metallic=0.05, roughness=0.55, alpha_mode="OPAQUE", double_sided=False),
-        "MIC_Chassis_Feline": dict(name="MIC_Chassis_Feline", diffuse=lib.texture("Feline_Chassis_D", 2048),
-                                   normal=lib.texture("Feline_Chassis_N", 1024), emissive_tex=lib.texture("Feline_Chassis_RGB", 1024),
-                                   base_color=[1, 1, 1, 1], emissive=[1, 1, 1], metallic=0.55, roughness=0.45,
-                                   alpha_mode="OPAQUE", double_sided=False),
-        "MIC_Feline_Windshield": dict(name="MIC_Feline_Windshield", base_color=[0.015, 0.02, 0.03, 1],
-                                      metallic=0.3, roughness=0.06, alpha_mode="BLEND", opacity=0.72,
-                                      double_sided=True),
-        "MAT_Glass_Squash": dict(name="MAT_Glass_Squash", base_color=[0.04, 0.05, 0.07, 1],
-                                 metallic=0.2, roughness=0.1, alpha_mode="BLEND", opacity=0.8, double_sided=True),
-        "FELINE_MIC": dict(name="FELINE_MIC", diffuse=lib.texture("AI_Lights_RGB_T", 1024),
-                           emissive_tex=lib.texture("AI_Lights_RGB_T", 1024), base_color=[1, 1, 1, 1],
-                           emissive=[1, 1, 1], metallic=0.2, roughness=0.3, alpha_mode="OPAQUE", double_sided=False),
-        "MIC_Feline_RearLights": dict(name="MIC_Feline_RearLights", diffuse=lib.texture("T_Feline_RearLight_D", 1024),
-                                      base_color=[1, 1, 1, 1], emissive=[1.0, 0.06, 0.03],
-                                      metallic=0.1, roughness=0.3, alpha_mode="OPAQUE", double_sided=False),
+        "MIC_Body_Grain": dict(name="MIC_Body_Grain", diffuse=lib.texture("Body_Grain_D", 2048),
+                               normal=lib.texture("Body_Grain_BodyNormalMap", 1024), base_color=[1, 1, 1, 1],
+                               metallic=0.1, roughness=0.35, alpha_mode="OPAQUE", double_sided=False),
+        "MIC_Chassis_Grain": dict(name="MIC_Chassis_Grain", diffuse=lib.texture("Chassis_Grain_D", 2048),
+                                  normal=lib.texture("Chassis_Grain_N", 1024), emissive_tex=emit,
+                                  base_color=[1, 1, 1, 1], emissive=[1, 1, 1], metallic=0.55, roughness=0.45,
+                                  alpha_mode="OPAQUE", double_sided=False),
+        "MIC_PlasticLens_VertColor": dict(name="MIC_PlasticLens_VertColor", base_color=[0.05, 0.055, 0.065, 1],
+                                          metallic=0.25, roughness=0.12, alpha_mode="OPAQUE", double_sided=False),
     }
 
 
@@ -544,13 +542,17 @@ def build_car(lib, kind, out_path):
         tag_dir = raw / "octane"
         body_gltf = tag_dir / "Body_Octane_SF" / "SkeletalMesh3" / "Body_Octane_PremiumSkin_SK.gltf"
         body_name = "Body_Octane"
+        lens_gltf = None
     else:
         tag_dir = raw / "fennec"
-        body_gltf = tag_dir / "body_feline_SF" / "SkeletalMesh3" / "Body_Feline_01.gltf"
-        body_name = "Body_Feline"
+        body_gltf = tag_dir / "body_grain_SF" / "SkeletalMesh3" / "Body_Grain_SK.gltf"
+        body_name = "Body_Grain"
+        lens_gltf = tag_dir / "body_grain_SF" / "StaticMesh3" / "Body_Grain_Lenses_SM.gltf"
     wheel_gltf = raw / "wheel" / "Startup" / "StaticMesh3" / "WHEEL_Star_SM.gltf"
     wheel_mesh = read_raw_mesh(wheel_gltf)[0]
     body_mesh = read_raw_mesh(body_gltf)
+    if lens_gltf is not None and lens_gltf.exists():
+        body_mesh += read_raw_mesh(lens_gltf)
     specs = car_material_specs(lib, kind)
     wheel_spec = dict(name="Wheel_OEM_MIC", diffuse=lib.texture("OEM_D", 2048), normal=lib.texture("OEM_N", 1024),
                       base_color=[1, 1, 1, 1], metallic=0.45, roughness=0.45, alpha_mode="OPAQUE",
@@ -656,7 +658,7 @@ def extras(lib, out=None):
     out.mkdir(parents=True, exist_ok=True)
     mapping = {
         "octane_mask": ("Pepe_Body_BlankSkin", 2048),
-        "fennec_mask": ("Feline_Body_BS", 2048),
+        "fennec_mask": ("Body_Grain_BlankSkin", 2048),
         "boost_cloud": ("CloudDistort_T", 1024),
     }
     for dst, (src, size) in mapping.items():

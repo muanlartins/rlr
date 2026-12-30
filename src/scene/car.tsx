@@ -105,8 +105,8 @@ function build(scene: Object3D, team: 0 | 1, mask: Texture) {
     if (!mesh.isMesh) return
     const material = (mesh.material as MeshStandardMaterial).clone()
     if (/Body_/.test(material.name) && material.map) {
-      // The body's diffuse is a greyscale shading map; the game's mask says which
-      // panels take the primary and secondary team paint.
+      // The body's diffuse is a white/grey shading map: the game's mask says which panels take the
+      // team paint (red), the glass (blue: the diffuse there is black, so keep it dark) and accents (green).
       const uniforms = { uMask: { value: mask }, uPrimary: { value: primary }, uSecondary: { value: secondary } }
       material.onBeforeCompile = (shader) => {
         Object.assign(shader.uniforms, uniforms)
@@ -117,14 +117,13 @@ function build(scene: Object3D, team: 0 | 1, mask: Texture) {
             `#include <map_fragment>
             vec3 paintMask = texture2D(uMask, vMapUv).rgb;
             float primaryW = smoothstep(0.25, 0.7, paintMask.r);
-            float secondaryW = smoothstep(0.25, 0.7, paintMask.b);
-            float lightW = smoothstep(0.45, 0.85, paintMask.g) * primaryW;
+            float glassW = smoothstep(0.25, 0.7, paintMask.b) * (1.0 - primaryW);
+            float accentW = smoothstep(0.45, 0.85, paintMask.g) * primaryW;
             float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-            vec3 paint = mix(uSecondary, uPrimary, clamp(primaryW - secondaryW, 0.0, 1.0));
-            paint = mix(paint, vec3(1.0, 0.86, 0.45), clamp(lightW, 0.0, 1.0));
-            vec3 painted = paint * (0.45 + 1.35 * lum);
-            float paintAmount = clamp(primaryW + secondaryW, 0.0, 1.0);
-            diffuseColor.rgb = mix(diffuseColor.rgb, painted, paintAmount);`,
+            vec3 paint = mix(uPrimary, uSecondary, accentW);
+            vec3 painted = paint * lum * 1.15;
+            diffuseColor.rgb = mix(diffuseColor.rgb, painted, primaryW);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.014, 0.02), glassW);`,
           )
       }
       material.customProgramCacheKey = () => "rlr-painted-body"

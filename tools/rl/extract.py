@@ -38,7 +38,7 @@ import compose  # noqa: E402
 
 PACKAGES = [
     "Core.upk", "Engine.upk", "Startup.upk",
-    "Body_Octane_SF.upk", "body_feline_SF.upk",
+    "Body_Octane_SF.upk", "body_grain_SF.upk",
     "GameInfo_Soccar_SF.upk",
 ]
 ARENA_PACKAGES = [
@@ -49,7 +49,7 @@ ARENA_PACKAGES = [
 # tag, package, objects (empty = whole package), modes
 EXPORTS = [
     ("octane", "Body_Octane_SF.upk", [], ["-gltf", "-png"]),
-    ("fennec", "body_feline_SF.upk", [], ["-gltf", "-png"]),
+    ("fennec", "body_grain_SF.upk", [], ["-gltf", "-png"]),
     ("ball", "GameInfo_Soccar_SF.upk", ["Ball_DefaultBall00"], ["-gltf"]),
     ("ball", "GameInfo_Soccar_SF.upk", ["MAT_Ball_V3"], ["-png"]),
     ("wheel", "Startup.upk", ["WHEEL_Star_SM"], ["-gltf"]),

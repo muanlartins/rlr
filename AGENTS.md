@@ -152,17 +152,23 @@ the game's. Read `README.md` for what it does and the credits.
   light by which way you look along the pitch); the night over it is `scene/sky.tsx`. Neutral tone mapping was tried
   and dropped: it showed the boost pads' true orange, read as the orange team's.
 - **Cars are the game's own meshes at the game's scale** (`Body_Octane_SF.upk`
-  for the Octane, `body_feline_SF.upk` for the Fennec, metres already: they are
+  for the Octane, `body_grain_SF.upk` for the Fennec — Epic's internal name for the
+  Fennec is "Grain"; `body_feline_SF.upk` is a different car — metres already: they are
   not shrunk to the hitbox length). The replay gives the centre of mass; the
   Octane hitbox (the Fennec's too) is 1.18 m long, centred 0.14 m ahead of it,
   and the wheels touch the floor 0.17 m below it, so `scene/car.tsx` centres the
   model's bounding box on the hitbox centre and rests its wheels at -0.17 m.
   Every body without its own model shows as an Octane; `BODIES` in the worker
   maps product ids (23 Octane, 4284 Fennec).
-- **Paint** uses the game's greyscale body diffuse and paint mask (`octane_mask.webp`,
-  `fennec_mask.webp`): red takes the primary team colour, blue the secondary,
-  yellow reads as a light; `car.tsx` mixes them in `onBeforeCompile`. Chassis
-  parts glow through their RGB mask texture.
+- **Paint** uses the game's body diffuse (white/grey shading) and paint mask (`octane_mask.webp`,
+  `fennec_mask.webp`): red takes the primary team colour, green accents take the
+  secondary, and blue is the glass (the diffuse is black there, so `car.tsx` keeps
+  it dark and glossy rather than painting it); `car.tsx` mixes them in
+  `onBeforeCompile`. Chassis parts glow through their emissive map: the Octane's
+  `Pepe_Parts_RGB` is already colour; the Fennec's `Chassis_Grain_PBR` only has
+  the rear-light mask in its alpha, which `tex.mjs` (`alphaToRgb`) bakes red into
+  `chassis_grain_emit.webp`. The Fennec's lenses are the `Body_Grain_Lenses_SM`
+  static mesh (dark glossy plastic).
 - **Wheels** are the game's stock OEM wheels (`WHEEL_Star_SM` from `Startup.upk`),
   separate nodes named `Wheel - FL (Octane)` etc. GLTFLoader replaces spaces
   with underscores. `scene/wheels.ts` measures each wheel, hangs it from the
