@@ -215,9 +215,10 @@ export function GoalExplosions({ replay, playback }: { replay: Replay; playback:
 /* sparks: touches, demolitions and goals                                      */
 /* -------------------------------------------------------------------------- */
 
-const SPARK_POOL = 8
+const SPARK_POOL = 12
 const SPARKS_PER = 36
 const SPARK_TOTAL = SPARK_POOL * SPARKS_PER
+const BALL_RADIUS_EFFECT = 0.9125
 
 interface Burst {
   time: number
@@ -252,6 +253,53 @@ const SPARK_FRAGMENT = /* glsl */ `
   }
 `
 
+interface Bounce {
+  time: number
+  point: [number, number, number]
+  kick: [number, number, number]
+  strength: number
+}
+
+/** The ball's bounces off the arena (floor, walls, ceiling), found once from its recorded velocity jumps. */
+function ballBounces(replay: Replay): Bounce[] {
+  const list: Bounce[] = []
+  const { times, ball } = replay
+  const contacts = replay.contacts ?? []
+  const pos = ball.drawn ?? ball.pos
+  let ci = 0
+  for (let i = 0; i + 1 < times.length; i++) {
+    if (!ball.present[i] || !ball.present[i + 1]) continue
+    const dt = times[i + 1] - times[i]
+    if (dt <= 0 || dt > 0.2) continue
+    const dx = ball.vel[i * 3 + 3] - ball.vel[i * 3]
+    const dy = ball.vel[i * 3 + 4] - ball.vel[i * 3 + 1] + 6.5 * dt
+    const dz = ball.vel[i * 3 + 5] - ball.vel[i * 3 + 2]
+    const kick = Math.hypot(dx, dy, dz)
+    if (kick < 4.5) continue
+    const t = times[i]
+    while (ci < contacts.length && contacts[ci].time < t - 0.08) ci++
+    if (ci < contacts.length && Math.abs(contacts[ci].time - t) < 0.09) continue
+    const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2]
+    const nearFloor = y < BALL_RADIUS_EFFECT + 0.3
+    const nearWall = Math.abs(x) > 39.6 || Math.abs(z) > 49.6 || y > 19.0
+    if (!nearFloor && !nearWall) continue
+    let kx = dx, ky = dy, kz = dz
+    const inv = 1 / kick
+    kx *= inv
+    ky *= inv
+    kz *= inv
+    let px = x - kx * BALL_RADIUS_EFFECT
+    let py = y - ky * BALL_RADIUS_EFFECT
+    let pz = z - kz * BALL_RADIUS_EFFECT
+    if (nearFloor && py < 0.03) py = 0.03
+    px = Math.max(-40.9, Math.min(40.9, px))
+    pz = Math.max(-50.9, Math.min(50.9, pz))
+    py = Math.min(20.3, py)
+    list.push({ time: t, point: [px, py, pz], kick: [dx, dy, dz], strength: Math.min(1, kick / 24) })
+  }
+  return list
+}
+
 /**
  * Short-lived sparks at ball touches and bigger bursts for demolitions and
  * goals. One points cloud, positions evaluated from the playhead, so a paused
@@ -277,10 +325,12 @@ export function Sparks({ replay, playback }: { replay: Replay; playback: Playbac
 
   const bursts = useMemo(() => {
     const white = new Color("#dfeaff").multiplyScalar(2.4)
+    const bounceColor = new Color("#bcd6ff").multiplyScalar(2.0)
     const demo = new Color("#ffb347").multiplyScalar(3)
     const teams = TEAMS.map((team) => new Color(team.color).multiplyScalar(2.6))
-    return { white, demo, teams }
+    return { white, bounceColor, demo, teams }
   }, [])
+  const bounces = useMemo(() => ballBounces(replay), [replay])
 
   useFrame(() => {
     const cloud = ref.current
@@ -299,6 +349,19 @@ export function Sparks({ replay, playback }: { replay: Replay; playback: Playbac
         color: bursts.white,
         count: Math.round(6 + 10 * strength),
         kick: new Vector3(contact.normal[0], contact.normal[1], contact.normal[2]).multiplyScalar(2.5 + 5 * strength),
+      })
+    }
+    // Ball bounces off the floor, walls and ceiling.
+    for (const bounce of bounces) {
+      const age = time - bounce.time
+      if (age < 0 || age > 0.3) continue
+      active.push({
+        time: bounce.time,
+        duration: 0.3,
+        origin: new Vector3(...bounce.point),
+        color: bursts.bounceColor,
+        count: Math.round(5 + 9 * bounce.strength),
+        kick: new Vector3(...bounce.kick).normalize().multiplyScalar(1.8 + 3.6 * bounce.strength),
       })
     }
     // Demolitions.

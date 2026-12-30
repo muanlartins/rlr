@@ -185,7 +185,8 @@ the game's. Read `README.md` for what it does and the credits.
   clear of trim/ads), and a soft fresnel **touch flash around the ball** for every `replay.contacts` touch (decays over
   0.32 s, scaled by ball speed). `contact.ts` accepts gentle touches too: `KICK` 2 m/s as before, or `SOFT_KICK`
   0.7 m/s when the hitbox is within `SOFT_REACH` 0.45 m of the ball at its nearest frame. The soft blob shadow follows
-  the projected surface. `scene/effects.tsx` adds `Sparks` (one points cloud: touches, demolitions and goals), `Demos`
+  the projected surface. `scene/effects.tsx` adds `Sparks` (one points cloud: touches, ball bounces off the floor/walls/
+  ceiling found from its velocity jumps — `ballBounces`, excluding car contacts — demolitions and goals), `Demos`
   and `GoalExplosions` (additive fresnel blasts and floor shockwave rings at the victim's last place / goal point) and
   `CarTrails` (team-coloured supersonic ribbons). The boost flame (`scene/exhaust.tsx`) is 36 plume slices per jet
   (reach 0.98+0.78×thrust, white-hot core to orange tail), 12 embers and a soft outlet glow, all instanced in one draw.
