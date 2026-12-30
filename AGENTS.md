@@ -177,13 +177,14 @@ the game's. Read `README.md` for what it does and the credits.
   `dispose` bumps a generation so a load in flight from StrictMode's remount can't close/serve a stale context.
 - **Effects and camera feel** (2026-12-25, Luan: the replay camera and ball should look like the game's): `scene/ball.tsx`
   draws a camera-facing speed ribbon built from the replay's past positions (read back per frame, like the trail goals),
-  a supersonic halo, and casts the ball's own shadow; **ball indicators** (2026-12-30): the game's white ring on the
-  surface directly under an airborne ball (`underBall` in `rlCamera.ts`: vertical projection onto the floor, floor ramps
-  or goal floor, oriented to the ramp normal), a white ring at the predicted next surface contact (`predictBallImpact`:
-  180 Hz ballistic step under 650 uu/s² gravity against the `arenaSurface` SDF, rolling contact pushed out instead of
-  hitting, 2.5 s horizon, impact when approach speed along the normal > 80 uu/s; walls/ceiling lift the ring 0.24 m
-  clear of trim/ads), and a soft fresnel **touch flash around the ball** for every `replay.contacts` touch (decays over
-  0.32 s, scaled by ball speed). `contact.ts` accepts gentle touches too: `KICK` 2 m/s as before, or `SOFT_KICK`
+  a supersonic halo, and casts the ball's own shadow; **ball indicators** (2026-12-30, Luan: no predicted landing
+  point, just the ball's shadow on the surface, intensifying/filling as it approaches): the white ring is projected
+  vertically onto the floor/ramp/goal floor below the ball (`underBall` in `rlCamera.ts`) and horizontally onto the
+  wall/ramp beside the ball at its height (`besideBall`, inward normal on straight walls or the ramp curve below the
+  wall radius; wall rings lift 0.24 m clear of trim/ads). Each ring's opacity and fill (`uFill` fills the disc) rise
+  as the ball nears the surface (floor gap 9→0 m over 6 m, wall gap 9→0 m over 8.5 m, hidden within 12 cm), and a soft
+  fresnel **touch flash around the ball** shows every `replay.contacts` touch (decays over 0.32 s, scaled by ball
+  speed). `contact.ts` accepts gentle touches too: `KICK` 2 m/s as before, or `SOFT_KICK`
   0.7 m/s when the hitbox is within `SOFT_REACH` 0.45 m of the ball at its nearest frame. The soft blob shadow follows
   the projected surface. `scene/effects.tsx` adds `Sparks` (one points cloud: touches, ball bounces off the floor/walls/
   ceiling found from its velocity jumps — `ballBounces`, excluding car contacts — demolitions and goals), `Demos`

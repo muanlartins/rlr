@@ -23,9 +23,9 @@ import {
 import type { Playback } from "../playback"
 import type { Contact } from "../replay/contact"
 import type { Replay } from "../replay/model"
-import { momentAt, poseAt, velocityAt } from "../replay/sample"
+import { momentAt, poseAt } from "../replay/sample"
 import { BALL_RADIUS } from "./field"
-import { predictBallImpact, underBall } from "./rlCamera"
+import { besideBall, underBall } from "./rlCamera"
 
 const MODEL = `${import.meta.env.BASE_URL}models/ball.glb`
 /** The speed trail: how far back (s) and how many samples. */
@@ -41,11 +41,10 @@ const toward = new Vector3()
 const side = new Vector3()
 const samples = Array.from({ length: TRAIL.samples }, () => new Vector3())
 const speeds = new Float32Array(TRAIL.samples)
-const ballVelocity = new Vector3()
-const landingPoint = new Vector3()
-const landingNormal = new Vector3(0, 1, 0)
 const projectionPoint = new Vector3()
 const projectionNormal = new Vector3(0, 1, 0)
+const wallPoint = new Vector3()
+const wallNormal = new Vector3(1, 0, 0)
 const ringAxis = new Vector3(0, 0, 1)
 const ringFacing = new Quaternion()
 
@@ -82,18 +81,20 @@ function blobTexture() {
   return blob
 }
 
-/** The ball indicator: a crisp white ring with a soft halo, like the game's circle on the surface. */
+/** The ball indicator: a white ring with a soft halo that fills in as the ball nears the surface. */
 const RING_FRAGMENT = /* glsl */ `
   varying vec2 vUv;
   uniform float uOpacity;
+  uniform float uFill;
   void main() {
     vec2 p = vUv * 2.0 - 1.0;
     float r = length(p);
     float ring = smoothstep(0.06, 0.016, abs(r - 0.80));
     float glow = smoothstep(0.24, 0.0, abs(r - 0.80)) * 0.28;
-    float a = (ring + glow) * uOpacity;
+    float disc = smoothstep(0.80, 0.72, r) * uFill;
+    float a = (ring * (0.75 + 0.35 * uFill) + glow + disc * 0.72) * uOpacity;
     vec3 colour = vec3(1.25, 1.55, 2.05);
-    gl_FragColor = vec4(colour * (ring * 1.5 + glow), a);
+    gl_FragColor = vec4(colour * (ring * 1.5 + glow + disc * 0.9), a);
   }
 `
 
@@ -159,22 +160,28 @@ function ringMaterial() {
     depthWrite: false,
     blending: AdditiveBlending,
     side: DoubleSide,
-    uniforms: { uOpacity: { value: 0 } },
+    uniforms: { uOpacity: { value: 0 }, uFill: { value: 0 } },
     vertexShader: RING_VERTEX,
     fragmentShader: RING_FRAGMENT,
   })
 }
 
-function placeRing(mesh: Mesh | null, material: ShaderMaterial, at: Vector3, normal: Vector3, opacity: number) {
+const smoothstep = (a: number, b: number, x: number) => {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)))
+  return t * t * (3 - 2 * t)
+}
+
+function placeRing(mesh: Mesh | null, material: ShaderMaterial, at: Vector3, normal: Vector3, opacity: number, fill = 0) {
   if (!mesh) return
   mesh.visible = opacity > 0.004
   if (!mesh.visible) return
   ringFacing.setFromUnitVectors(ringAxis, normal)
-  // On walls and the ceiling lift the ring clear of the decorative trim and ad boards in front of them.
+  // On walls lift the ring clear of the decorative trim and ad boards in front of them.
   const lift = Math.abs(normal.y) > 0.55 ? 0.03 : 0.24
   mesh.position.copy(at).addScaledVector(normal, lift)
   mesh.quaternion.copy(ringFacing)
   material.uniforms.uOpacity.value = opacity
+  material.uniforms.uFill.value = fill
 }
 
 /**
@@ -206,14 +213,14 @@ export function Ball({ replay, playback }: { replay: Replay; playback: Playback 
   const shadow = useRef<Mesh>(null)
   const glow = useRef<Mesh>(null)
   const projected = useRef<Mesh>(null)
-  const landing = useRef<Mesh>(null)
+  const walled = useRef<Mesh>(null)
   const flash = useRef<Mesh>(null)
   const cam = useThree((state) => state.camera) as PerspectiveCamera
 
   const materials = useMemo(
     () => ({
       projected: ringMaterial(),
-      landing: ringMaterial(),
+      walled: ringMaterial(),
       flash: new ShaderMaterial({
         transparent: true,
         depthWrite: false,
@@ -303,7 +310,7 @@ export function Ball({ replay, playback }: { replay: Replay; playback: Playback 
       if (shadow.current) shadow.current.visible = false
       if (flash.current) flash.current.visible = false
       if (projected.current) projected.current.visible = false
-      if (landing.current) landing.current.visible = false
+      if (walled.current) walled.current.visible = false
       trail.mesh.visible = false
       return
     }
@@ -335,35 +342,29 @@ export function Ball({ replay, playback }: { replay: Replay; playback: Playback 
       if (flash.current.visible) flash.current.scale.setScalar(BALL_RADIUS * 1.05 * (1 + 0.22 * (1 - touchFlash)))
     }
 
-    // Predicted surface contact: where the ball is heading (floor, ramp, wall, ceiling).
-    velocityAt(ball, times, moment, ballVelocity)
-    const hitTime = predictBallImpact(ballPos, ballVelocity, landingPoint, landingNormal, 2.5)
-    let landingOpacity = 0
-    if (hitTime !== undefined && hitTime > 0.1) {
-      const near = 1 - Math.min(1, hitTime / 2.5)
-      landingOpacity = (0.34 + 0.56 * near) * (0.88 + 0.12 * Math.sin(playback.time * 14))
-    }
-    placeRing(landing.current, materials.landing, landingPoint, landingNormal, landingOpacity)
+    // Surface shadows: the game's ring projected vertically onto the floor/ramp below the ball and horizontally onto
+    // the wall beside it. Both brighten and fill in as the ball nears the surface.
+    const pulse = 0.92 + 0.08 * Math.sin(playback.time * 11)
+    const floorOk = underBall(ballPos, projectionPoint, projectionNormal)
+    const floorGap = floorOk ? Math.max(0, _air.copy(ballPos).sub(projectionPoint).dot(projectionNormal) - BALL_RADIUS) : Infinity
+    if (floorGap > 0.12 && floorGap < 9) {
+      const near = 1 - Math.min(1, floorGap / 6)
+      placeRing(projected.current, materials.projected, projectionPoint, projectionNormal, (0.26 + 0.64 * near) * pulse, smoothstep(0.42, 0.9, near))
+    } else placeRing(projected.current, materials.projected, projectionPoint, projectionNormal, 0)
 
-    // The game's ring on the floor/ramp directly under an airborne ball.
-    const projectedOk = underBall(ballPos, projectionPoint, projectionNormal)
-    let projectedOpacity = 0
-    let air = 0
-    if (projectedOk) {
-      air = Math.max(0, _air.copy(ballPos).sub(projectionPoint).dot(projectionNormal) - BALL_RADIUS)
-      if (air > 0.2) {
-        const covered = landingOpacity > 0 && landingNormal.y > 0.5 && landingPoint.distanceTo(projectionPoint) < 1.0
-        if (!covered) projectedOpacity = Math.min(0.85, 0.42 + air * 0.07) * (0.9 + 0.1 * Math.sin(playback.time * 11))
-      }
-    }
-    placeRing(projected.current, materials.projected, projectionPoint, projectionNormal, projectedOpacity)
+    const wallOk = besideBall(ballPos, wallPoint, wallNormal)
+    const wallGap = wallOk ? Math.max(0, _air.copy(ballPos).sub(wallPoint).dot(wallNormal) - BALL_RADIUS) : Infinity
+    if (wallGap > 0.12 && wallGap < 9) {
+      const near = 1 - Math.min(1, wallGap / 8.5)
+      placeRing(walled.current, materials.walled, wallPoint, wallNormal, (0.22 + 0.64 * near) * pulse, smoothstep(0.38, 0.9, near))
+    } else placeRing(walled.current, materials.walled, wallPoint, wallNormal, 0)
 
     // Soft blob shadow on the surface under the ball, following its height.
     if (shadow.current) {
       shadow.current.visible = true
-      const normal = projectedOk ? projectionNormal : WORLD_UP
-      if (!projectedOk) _drop.set(ballPos.x, 0, ballPos.z)
-      const at = projectedOk ? projectionPoint : _drop
+      const normal = floorOk ? projectionNormal : WORLD_UP
+      if (!floorOk) _drop.set(ballPos.x, 0, ballPos.z)
+      const at = floorOk ? projectionPoint : _drop
       ringFacing.setFromUnitVectors(ringAxis, normal)
       shadow.current.position.copy(at).addScaledVector(normal, 0.014)
       shadow.current.quaternion.copy(ringFacing)
@@ -433,7 +434,7 @@ export function Ball({ replay, playback }: { replay: Replay; playback: Playback 
       <mesh ref={projected} material={materials.projected} renderOrder={2} visible={false} frustumCulled={false}>
         <planeGeometry args={[2.6, 2.6]} />
       </mesh>
-      <mesh ref={landing} material={materials.landing} renderOrder={2} visible={false} frustumCulled={false}>
+      <mesh ref={walled} material={materials.walled} renderOrder={2} visible={false} frustumCulled={false}>
         <planeGeometry args={[2.6, 2.6]} />
       </mesh>
       <primitive object={trail.mesh} />

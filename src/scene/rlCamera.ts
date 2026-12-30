@@ -852,46 +852,23 @@ export function underBall(point: Vector3, out: Vector3, normal: Vector3): boolea
   return true
 }
 
-const BALL_RADIUS_UU = 91.25
-const GRAVITY_UU = 650
-const _impactNormal = new Vector3()
-
 /**
- * Where the ball would next meet the arena (floor, walls, ramps, ceiling, goal) following its current velocity under
- * gravity, within `maxSeconds`: writes the surface point and its normal (scene space) and returns the seconds until
- * impact, or undefined. Uses the same arena profile as `arenaSurface`.
+ * The arena's wall (or curved floor ramp where it meets the wall) beside a point, at the point's height: writes the
+ * surface point and its normal (scene space) and returns true, or false when the point isn't inside the open arena.
  */
-export function predictBallImpact(pos: Vector3, vel: Vector3, out: Vector3, normal: Vector3, maxSeconds = 2.5): number | undefined {
-  let px = pos.x * 100, py = pos.z * 100, pz = pos.y * 100
-  let vx = vel.x * 100, vy = vel.z * 100, vz = vel.y * 100
-  const dt = 1 / 180
-  const steps = Math.ceil(maxSeconds / dt)
-  for (let i = 1; i <= steps; i++) {
-    vz -= GRAVITY_UU * dt
-    px += vx * dt
-    py += vy * dt
-    pz += vz * dt
-    const d = arenaSurface(px, py, pz, _impactNormal)
-    const n = _impactNormal
-    const toward = vx * n.x + vy * n.y + vz * n.z
-    if (d <= BALL_RADIUS_UU && toward < -80) {
-      // Nearest surface point below the ball's centre along the normal.
-      out.set((px - n.x * d) * 0.01, (pz - n.z * d) * 0.01, (py - n.y * d) * 0.01)
-      normal.set(n.x, n.z, n.y)
-      return i * dt
-    }
-    // Resting/rolling contact (a ball on the floor or a ramp): sit on the surface instead of hitting it.
-    if (d < BALL_RADIUS_UU) {
-      const push = BALL_RADIUS_UU - d
-      px += n.x * push
-      py += n.y * push
-      pz += n.z * push
-      if (toward < 0) {
-        vx -= n.x * toward
-        vy -= n.y * toward
-        vz -= n.z * toward
-      }
-    }
-  }
-  return undefined
+export function besideBall(point: Vector3, out: Vector3, normal: Vector3): boolean {
+  const x = point.x * 100, y = point.z * 100
+  if (Math.abs(y) > 5120) return false
+  wallOutline(x, y, _ballWall)
+  const h = _ballWall.h
+  if (h < 0 || _ballWall.mouth) return false
+  const R = _ballWall.ramp * 0.01
+  const H = point.y
+  const nx = _ballWall.nx, ny = _ballWall.ny
+  let hm = 0
+  if (H < R && R > 0) hm = R - Math.sqrt(Math.max(0, R * R - (R - H) * (R - H)))
+  out.set(point.x - nx * hm, H, point.z - ny * hm)
+  if (hm > 0) normal.set(nx * ((R - hm) / R), (R - H) / R, ny * ((R - hm) / R)).normalize()
+  else normal.set(nx, 0, ny)
+  return true
 }
