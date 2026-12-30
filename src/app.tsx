@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { BoardPage, savedBoard } from "./board/board"
 import { decode, fromReplay, kickoff, type Board } from "./board/model"
+import { DEFAULT_LEVELS, type SoundLevels } from "./audio/sound"
 import { Playback, usePlayback } from "./playback"
 import { loadReplay } from "./replay/load"
 import { BALL_CAM, type Car, type Replay } from "./replay/model"
@@ -11,6 +12,7 @@ import { Scene } from "./scene/scene"
 import { Announcer } from "./ui/announcer"
 import { ArrowIcon, BoardIcon, DirectorIcon, KeysIcon, ReplayIcon, CircleIcon, ClearIcon, FullScreenIcon, GamesIcon, OrbitIcon, OverheadIcon, PenIcon, StudioIcon, TacticIcon, SoundIcon, MuteIcon } from "./ui/icons"
 import { Segment, ToolButton } from "./ui/toolbar"
+import { SoundMixer } from "./ui/sound-levels"
 import { BoostGauge } from "./ui/boost"
 import { Scoreboard } from "./ui/scoreboard"
 import { LibraryButtons, LibraryList, MatchPicker, PlayList, playName, playsOf, type Library } from "./studio/library"
@@ -28,6 +30,17 @@ type State = { status: "empty" } | { status: "loading"; name: string } | { statu
 
 /** Files that belong to Técnicas: a jogo-….rlr, or a replay with its keys. */
 const forTechniques = (files: File[]) => files.some((file) => /\.(rlr|tsv|txt)$/i.test(file.name))
+
+/** The sound mixer's volumes, remembered across visits. */
+function loadSoundLevels(): SoundLevels {
+  try {
+    const stored = JSON.parse(localStorage.getItem("rlr:sound-levels") ?? "null") as Partial<Record<keyof SoundLevels, unknown>> | null
+    const level = (value: unknown, fallback: number) => (typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : fallback)
+    return { master: level(stored?.master, DEFAULT_LEVELS.master), goal: level(stored?.goal, DEFAULT_LEVELS.goal) }
+  } catch {
+    return { ...DEFAULT_LEVELS }
+  }
+}
 
 /** The home, the replays and the board; `onTechniques` opens Técnicas with files dropped or picked here, `onRotation` Girar no ar, `onShots` Chute forte. */
 export function App({ onTechniques, onRotation, onShots }: { onTechniques: (files: File[]) => void; onRotation: () => void; onShots: () => void }) {
@@ -366,6 +379,14 @@ function Player({
       // Remembered for this visit only.
     }
   }, [sound])
+  const [soundLevels, setSoundLevels] = useState<SoundLevels>(loadSoundLevels)
+  useEffect(() => {
+    try {
+      localStorage.setItem("rlr:sound-levels", JSON.stringify(soundLevels))
+    } catch {
+      // Remembered for this visit only.
+    }
+  }, [soundLevels])
   // The cars' real hitboxes (H), remembered across visits.
   const [hitbox, setHitbox] = useState(() => {
     try {
@@ -525,7 +546,7 @@ function Player({
   )
   const picture = (
     <>
-      <Scene replay={replay} playback={playback} view={view} tags={tags} covered={covered} hitbox={hitbox} sound={sound} />
+      <Scene replay={replay} playback={playback} view={view} tags={tags} covered={covered} hitbox={hitbox} sound={sound} soundLevels={soundLevels} />
       {replay.cars.map((car, index) => (
         <span
           key={car.id}
@@ -621,6 +642,7 @@ function Player({
           {sound ? <SoundIcon /> : <MuteIcon />}
           Som
         </ToolButton>
+        <SoundMixer levels={soundLevels} onChange={setSoundLevels} />
       </Segment>
       {view.kind === "player" && (
         <Segment>

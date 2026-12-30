@@ -12,7 +12,7 @@ import { BOOSTING, DODGING, DOUBLE_JUMPING, JUMPING, type Body, type Replay } fr
  * countdown. Everything is read from the playhead, never from wall time, so
  * pausing and scrubbing stay in step with the picture. One-shots fire when the
  * playhead crosses their event while playing forward; loops follow the current
- * state.
+ * state. The overall volume and the goals' have their own buses (`SoundLevels`).
  */
 
 const NAMES = [
@@ -24,6 +24,16 @@ const NAMES = [
 type SoundName = (typeof NAMES)[number]
 const LOOPS = ["ball_fly", "ball_roll", "crowd"] as const
 type LoopName = (typeof LOOPS)[number]
+
+/** The player's volume levels (0–1): the whole game sound, and the goals' horn, explosion, event and cheer. */
+export interface SoundLevels {
+  master: number
+  goal: number
+}
+
+export const DEFAULT_LEVELS: SoundLevels = { master: 0.9, goal: 1 }
+
+const clampLevel = (value: number, fallback: number) => Math.max(0, Math.min(1, Number.isFinite(value) ? value : fallback))
 
 const base = import.meta.env.BASE_URL
 
@@ -64,6 +74,8 @@ interface CarVoice {
 export class ReplaySound {
   private ctx?: AudioContext
   private master?: GainNode
+  private goal?: GainNode
+  private levels: SoundLevels = { ...DEFAULT_LEVELS }
   private buffers?: Record<SoundName, AudioBuffer>
   private loops = new Map<LoopName, { source: AudioBufferSourceNode; gain: GainNode }>()
   private cars: CarVoice[] = []
@@ -95,11 +107,21 @@ export class ReplaySound {
     }
   }
 
+  /** Sets the overall and goal volumes, live. */
+  setLevels(levels: SoundLevels) {
+    this.levels = { master: clampLevel(levels.master, DEFAULT_LEVELS.master), goal: clampLevel(levels.goal, DEFAULT_LEVELS.goal) }
+    this.applyMaster()
+  }
+
   private applyMaster() {
     if (!this.ctx || !this.master) return
     const now = this.ctx.currentTime
     this.master.gain.cancelScheduledValues(now)
-    this.master.gain.setTargetAtTime(this.enabled ? 0.9 : 0, now, 0.03)
+    this.master.gain.setTargetAtTime(this.enabled ? this.levels.master : 0, now, 0.03)
+    if (this.goal) {
+      this.goal.gain.cancelScheduledValues(now)
+      this.goal.gain.setTargetAtTime(this.levels.goal, now, 0.03)
+    }
     if (!this.enabled) {
       this.lastTime = undefined
       this.lastClock = undefined
@@ -142,6 +164,9 @@ export class ReplaySound {
       this.master = ctx.createGain()
       this.master.gain.value = 0
       this.master.connect(ctx.destination)
+      this.goal = ctx.createGain()
+      this.goal.gain.value = this.levels.goal
+      this.goal.connect(this.master)
       const entries = await Promise.all(
         NAMES.map(async (name) => {
           const response = await fetch(`${base}audio/${name}.ogg`)
@@ -179,18 +204,19 @@ export class ReplaySound {
     return panner
   }
 
-  private oneShot(name: SoundName, gain: number, rate = 1, maxSeconds?: number, pan = 0) {
+  private oneShot(name: SoundName, gain: number, rate = 1, maxSeconds?: number, pan = 0, route?: "goal") {
     const ctx = this.ctx
     const buffer = this.buffers?.[name]
     if (!ctx || !buffer || !this.master || gain <= 0.001) return
+    const out = route === "goal" ? this.goal ?? this.master : this.master
     const source = ctx.createBufferSource()
     source.buffer = buffer
     source.playbackRate.value = Math.max(0.3, Math.min(3, rate))
     const amp = ctx.createGain()
     amp.gain.value = gain
     const panner = this.panner(pan)
-    if (panner) source.connect(amp).connect(panner).connect(this.master)
-    else source.connect(amp).connect(this.master)
+    if (panner) source.connect(amp).connect(panner).connect(out)
+    else source.connect(amp).connect(out)
     source.onended = () => {
       source.disconnect()
       amp.disconnect()
@@ -369,10 +395,10 @@ export class ReplaySound {
     for (const [index, goal] of replay.goals.entries()) {
       if (!crossed(goal.time)) continue
       const rate = 0.97 + 0.06 * hash(index + 2)
-      this.oneShot("goal_explosion", 0.62, rate)
-      this.oneShot("goal_horn", 0.5, rate)
-      this.oneShot("goal_event", 0.42, rate)
-      this.oneShot("crowd_cheer", 0.45, rate, 5.5)
+      this.oneShot("goal_explosion", 0.62, rate, undefined, 0, "goal")
+      this.oneShot("goal_horn", 0.5, rate, undefined, 0, "goal")
+      this.oneShot("goal_event", 0.42, rate, undefined, 0, "goal")
+      this.oneShot("crowd_cheer", 0.45, rate, 5.5, 0, "goal")
     }
 
     // Demolitions: the car explosion at the wreck's place.
@@ -426,6 +452,7 @@ export class ReplaySound {
     this.closeContext(this.ctx)
     this.ctx = undefined
     this.master = undefined
+    this.goal = undefined
     this.buffers = undefined
     this.loading = undefined
     this.lastTime = undefined

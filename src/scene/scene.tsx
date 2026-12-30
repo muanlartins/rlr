@@ -1,6 +1,7 @@
 import { useFrame } from "@react-three/fiber"
 import { Suspense, type RefObject } from "react"
 import { Quaternion } from "three"
+import { DEFAULT_LEVELS, type SoundLevels } from "../audio/sound"
 import { Soundtrack } from "../audio/soundtrack"
 import type { Playback } from "../playback"
 import { PONTE } from "../ponte"
@@ -28,6 +29,7 @@ export function Scene({
   covered = 0,
   hitbox = false,
   sound = true,
+  soundLevels = DEFAULT_LEVELS,
 }: {
   replay: Replay
   playback: Playback
@@ -39,11 +41,13 @@ export function Scene({
   hitbox?: boolean
   /** Play the game's sounds with the replay. */
   sound?: boolean
+  /** Overall and goal volumes (0–1). */
+  soundLevels?: SoundLevels
 }) {
   return (
     <Arena arena={/^cs_day_p$/i.test(replay.map) ? "champions-day" : "drawn"} replay={replay} playback={playback}>
       <Clock playback={playback} />
-      <Soundtrack replay={replay} playback={playback} on={sound} />
+      <Soundtrack replay={replay} playback={playback} on={sound} levels={soundLevels} />
       <Suspense fallback={null}>
         <Pads replay={replay} playback={playback} />
         <Ball replay={replay} playback={playback} />
