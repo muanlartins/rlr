@@ -5,7 +5,6 @@ dumps) and writes:
   assets-src/octane.glb   game Octane body + its four OEM wheels
   assets-src/fennec.glb   game Fennec body + its four OEM wheels
   assets-src/ball.glb     game ball
-  assets-src/stadium-game.glb  Champions Field from the game (field + out-of-bounds + cage; reference only)
   assets-src/textures/    extra textures used directly by the viewer (paint masks, boost)
 
 The GLBs are intermediate: `pnpm models` (tools/models.mjs) compresses them into
@@ -432,6 +431,8 @@ class GlbBuilder:
         if prim.get("uv"):
             attrs["UV"] = self._attr_accessor(prim["uv"], 2)
         attrs = {("TEXCOORD_0" if k == "UV" else k): v for k, v in attrs.items()}
+        if prim.get("colors"):
+            attrs["COLOR_0"] = self._attr_accessor(prim["colors"], 3, "f")
         idx = prim["indices"]
         max_i = max(idx) if idx else 0
         if max_i < 65535:
@@ -599,7 +600,7 @@ def build_ball(lib, out_path):
 
 
 # ---------------------------------------------------------------------------
-# Stadium assembly
+# Placing exported meshes (used by arena.py)
 # ---------------------------------------------------------------------------
 
 def transform_raw(prim, m, t, acc):
@@ -646,82 +647,6 @@ def transform_raw(prim, m, t, acc):
             acc["indices"].append(base + i)
 
 
-def build_stadium(lib, out_path):
-    raw = lib.raw
-    buckets = {}  # material name -> accum
-    mesh_cache = {}
-    raw_mesh_cache = {}
-
-    def get_raw_mesh(tag, pkg_dir, mesh_name):
-        key = (tag, mesh_name)
-        if key in raw_mesh_cache:
-            return raw_mesh_cache[key]
-        p = raw / tag / pkg_dir / "StaticMesh3" / f"{mesh_name}.gltf"
-        res = read_raw_mesh(p) if p.exists() else None
-        raw_mesh_cache[key] = res
-        return res
-
-    def accumulate(tag, pkg_dir, comp, override=None):
-        meshes = get_raw_mesh(tag, pkg_dir, comp["mesh"])
-        if not meshes:
-            return
-        m, t = component_matrix(comp["translation"], comp["rotation"], comp["scale"])
-        mats = comp["materials"]
-        for i, prim in enumerate(meshes):
-            mat_name = None
-            if override and i < len(override):
-                mat_name = override[i]
-            elif i < len(mats) and mats[i]:
-                mat_name = mats[i]
-            elif prim["material"] and not prim["material"].startswith("dummy"):
-                mat_name = prim["material"]
-            else:
-                mat_name = mats[0] if mats else "Unknown"
-            acc = buckets.get(mat_name)
-            if acc is None:
-                acc = buckets[mat_name] = dict(positions=[], normals=[], tangents=[], uv=[], indices=[])
-            transform_raw(prim, m, t, acc)
-
-    configs = [("field", "CHN_Stadium_Field"), ("oob", "CHN_Stadium_OOB"), ("cage", "CHN_Stadium_Cage")]
-    for tag, pkg_dir in configs:
-        data = json.loads((raw / tag / "components.json").read_text())
-        comps = data["components"]
-        if tag == "cage":
-            # the four FFCage_Full components sit at identity in a DynamicMeshActor;
-            # the mesh is a quarter of the cage, mirrored to cover the pitch.
-            cage_mats = next((c["materials"] for c in comps if c["mesh"] == "CHN_FFCage_Full"), ["ForceField_HexGage_MIC"])
-            for sx, sz in ((1, 1), (-1, 1), (1, -1), (-1, -1)):
-                accumulate(tag, pkg_dir, dict(
-                    mesh="CHN_FFCage_Full", materials=cage_mats,
-                    translation=[0, 0, 0], rotation=[0, 0, 0], scale=[sx, 1, sz],
-                ))
-        for comp in comps:
-            if comp.get("mesh") == "CHN_FFCage_Full":
-                continue  # handled by the mirrored quarter above
-            if not comp.get("placed"):
-                continue
-            accumulate(tag, pkg_dir, comp)
-
-    resolved = []
-    for name, acc in buckets.items():
-        if not acc["positions"]:
-            continue
-        resolved.append((name, acc, lib.material_spec(name, None)))
-    lib.flush_textures()
-    gb = GlbBuilder(lib)
-    prims = []
-    total_v = 0
-    for name, acc, spec in resolved:
-        prims.append(dict(spec=spec, positions=acc["positions"], normals=acc["normals"],
-                          tangents=acc["tangents"], uv=acc["uv"], indices=acc["indices"]))
-        total_v += len(acc["positions"])
-    print(f"stadium: {len(prims)} materials, {total_v} vertices")
-    mi = gb.add_mesh("Stadium", prims)
-    node = gb.add_node({"name": "Stadium", "mesh": mi})
-    gb.write(out_path, [node])
-    return gb
-
-
 # ---------------------------------------------------------------------------
 # Extra textures used by the viewer
 # ---------------------------------------------------------------------------
@@ -755,8 +680,6 @@ def main():
         build_car(lib, "fennec", out / "fennec.glb")
     if args.only in ("all", "ball"):
         build_ball(lib, out / "ball.glb")
-    if args.only == "stadium":
-        build_stadium(lib, out / "stadium.glb")
     extras(lib)
     lib.flush_textures()
 

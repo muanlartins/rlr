@@ -1,0 +1,63 @@
+// Bakes the helper textures the browser arena needs from raw CS_Day exports:
+//  - cs_trim01_base.webp / cs_trim01_emit.webp: Champions Field's RGB trim mask
+//    (R -> shaded metal, B -> greyscale glow tinted by team half in the viewer)
+//  - crowd_person.webp: a tiny spectator silhouette, tinted per card by vertex colour
+//  - textures/noise_clouds.webp: the game's cloud noise, used by the sky shader
+import { existsSync, mkdirSync } from "node:fs"
+import { dirname, join } from "node:path"
+import sharp from "sharp"
+
+const raw = process.argv[2] ?? "assets-src/raw"
+const texDir = process.argv[3] ?? "assets-src/tex"
+const extrasDir = process.argv[4] ?? "assets-src/textures"
+mkdirSync(texDir, { recursive: true })
+mkdirSync(extrasDir, { recursive: true })
+
+async function bakeTrim() {
+  const src = join(raw, "cs_grounds/CS_Day_Grounds/Texture2D/CS_Trim_01_D.png")
+  if (!existsSync(src)) {
+    console.log("arena bake: no trim mask at", src)
+    return
+  }
+  const { data, info } = await sharp(src).raw().toBuffer({ resolveWithObject: true })
+  const W = info.width, H = info.height, C = info.channels
+  const base = Buffer.alloc(W * H * 3), emit = Buffer.alloc(W * H * 3)
+  const primary = [0.48, 0.46, 0.55], secondary = [0.56, 0.58, 0.64]
+  for (let i = 0; i < W * H; i++) {
+    const r = data[i * C] / 255, b = data[i * C + 2] / 255
+    const shade = 0.55 + 0.75 * r
+    for (let k = 0; k < 3; k++) {
+      base[i * 3 + k] = Math.max(0, Math.min(255, Math.round(255 * shade * (primary[k] * r + secondary[k] * (1 - r)))))
+    }
+    const glow = Math.round(255 * Math.pow(b, 1.15))
+    emit[i * 3] = emit[i * 3 + 1] = emit[i * 3 + 2] = glow
+  }
+  await sharp(base, { raw: { width: W, height: H, channels: 3 } }).resize(1024, 1024).webp({ quality: 86 }).toFile(join(texDir, "cs_trim01_base.webp"))
+  await sharp(emit, { raw: { width: W, height: H, channels: 3 } }).resize(1024, 1024).webp({ quality: 86 }).toFile(join(texDir, "cs_trim01_emit.webp"))
+}
+
+async function bakeCrowd() {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+    <g fill="#ffffff">
+      <circle cx="32" cy="20" r="9"/>
+      <path d="M14 60 C14 42 22 34 32 34 C42 34 50 42 50 60 Z"/>
+      <rect x="10" y="40" width="8" height="22" rx="4"/>
+      <rect x="46" y="40" width="8" height="22" rx="4"/>
+    </g>
+  </svg>`
+  await sharp(Buffer.from(svg)).webp({ quality: 90 }).toFile(join(texDir, "crowd_person.webp"))
+}
+
+async function bakeSky() {
+  const src = join(raw, "cs_p/Startup/Texture2D/NoiseClouds.png")
+  if (!existsSync(src)) {
+    console.log("arena bake: no cloud noise at", src)
+    return
+  }
+  await sharp(src).removeAlpha().resize(1024, 1024).webp({ quality: 88 }).toFile(join(extrasDir, "noise_clouds.webp"))
+}
+
+await bakeTrim()
+await bakeCrowd()
+await bakeSky()
+console.log("arena bake: done")

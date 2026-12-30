@@ -36,7 +36,7 @@ export function Scene({
   hitbox?: boolean
 }) {
   return (
-    <Arena>
+    <Arena arena={/^cs_day_p$/i.test(replay.map) ? "champions-day" : "drawn"}>
       <Clock playback={playback} />
       <Suspense fallback={null}>
         <Pads replay={replay} playback={playback} />

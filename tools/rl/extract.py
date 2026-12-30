@@ -12,10 +12,10 @@ What it does:
      reader understands the current 36-byte chunk table (see patch_upk.py);
   2. exports the packages/objects with UE Viewer into a scratch folder;
   3. runs compose.py to write assets-src/{octane,fennec,ball}.glb and the extra
-     textures (paint masks, boost cloud). With --stadium it also exports the
-     game's Champions Field packages, reads their actor components directly
-     (rlupk.py) for placements and material overrides, and writes
-     assets-src/stadium-game.glb (reference only; not shipped).
+     textures (paint masks, boost cloud). With --arena it also exports the six
+     Champions Field (Day) packages (CS_Day_*), reads their actor components
+     directly (rlupk.py), bakes the helper masks and assembles
+     assets-src/champions_field_day.glb.
 
 Then `pnpm models` turns those into public/models/*.glb.
 """
@@ -31,6 +31,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 sys.path.insert(0, str(HERE))
 
+import arena  # noqa: E402
 import rlupk  # noqa: E402
 import patch_upk  # noqa: E402
 import compose  # noqa: E402
@@ -40,7 +41,10 @@ PACKAGES = [
     "Body_Octane_SF.upk", "body_feline_SF.upk",
     "GameInfo_Soccar_SF.upk",
 ]
-STADIUM_PACKAGES = ["CHN_Stadium_Field.upk", "CHN_Stadium_OOB.upk", "CHN_Stadium_Cage.upk"]
+ARENA_PACKAGES = [
+    "CS_Day_P.upk", "CS_Day_Field.upk", "CS_Day_Grounds.upk",
+    "CS_Day_Lights.upk", "CS_Day_OOB.upk", "CS_Day_OOB2.upk",
+]
 
 # tag, package, objects (empty = whole package), modes
 EXPORTS = [
@@ -51,13 +55,15 @@ EXPORTS = [
     ("wheel", "Startup.upk", ["WHEEL_Star_SM"], ["-gltf"]),
     ("wheel", "Startup.upk", ["Wheel_OEM_MIC"], ["-png"]),
 ]
-STADIUM_EXPORTS = [
-    ("field", "CHN_Stadium_Field.upk", [], ["-gltf", "-png"]),
-    ("oob", "CHN_Stadium_OOB.upk", [], ["-gltf", "-png"]),
-    ("cage", "CHN_Stadium_Cage.upk", [], ["-gltf", "-png"]),
+ARENA_EXPORTS = [
+    ("cs_p", "CS_Day_P.upk", [], ["-gltf", "-png"]),
+    ("cs_field", "CS_Day_Field.upk", [], ["-gltf", "-png"]),
+    ("cs_grounds", "CS_Day_Grounds.upk", [], ["-gltf", "-png"]),
+    ("cs_lights", "CS_Day_Lights.upk", [], ["-gltf", "-png"]),
+    ("cs_oob", "CS_Day_OOB.upk", [], ["-gltf", "-png"]),
+    ("cs_oob2", "CS_Day_OOB2.upk", [], ["-gltf", "-png"]),
 ]
-
-STADIUM = [("field", "CHN_Stadium_Field"), ("oob", "CHN_Stadium_OOB"), ("cage", "CHN_Stadium_Cage")]
+ARENA = [(tag, pkg.removesuffix(".upk")) for tag, pkg, _, _ in ARENA_EXPORTS]
 
 
 def run(cmd, **kw):
@@ -66,8 +72,7 @@ def run(cmd, **kw):
 
 
 def win_path(p):
-    out = subprocess.check_output(["wslpath", "-w", str(p)], text=True).strip()
-    return out
+    return subprocess.check_output(["wslpath", "-w", str(p)], text=True).strip()
 
 
 def win_temp_root():
@@ -87,21 +92,23 @@ def main():
     ap.add_argument("--raw", default=str(REPO / "assets-src" / "raw"))
     ap.add_argument("--out", default=str(REPO / "assets-src"))
     ap.add_argument("--skip-export", action="store_true", help="reuse the raw exports already in --raw")
-    ap.add_argument("--stadium", action="store_true", help="also extract the game's Champions Field stadium packages")
+    ap.add_argument("--arena", action="store_true", help="also extract Champions Field (Day) and assemble the arena GLB")
     args = ap.parse_args()
-    if args.stadium:
-        PACKAGES.extend(STADIUM_PACKAGES)
-        EXPORTS.extend(STADIUM_EXPORTS)
+    packages = list(PACKAGES)
+    exports = list(EXPORTS)
+    if args.arena:
+        packages += ARENA_PACKAGES
+        exports += ARENA_EXPORTS
     raw_repo = Path(args.raw)
     out = Path(args.out)
     raw_repo.mkdir(parents=True, exist_ok=True)
+    game = Path(args.game) / "TAGame" / "CookedPCConsole"
 
     if not args.skip_export:
         umodel = Path(args.umodel)
         if not umodel.exists():
             raise SystemExit(f"UE Viewer not found at {umodel}. Put umodel_64.exe there or pass --umodel.")
         os.chmod(umodel, 0o755)
-        game = Path(args.game) / "TAGame" / "CookedPCConsole"
         if not game.exists():
             raise SystemExit(f"Rocket League cooked content not found under {game}")
 
@@ -114,7 +121,7 @@ def main():
         raw_win = win_path(raw_win_linux)
 
         print("Patching packages into", mirror_linux)
-        for pkg in PACKAGES:
+        for pkg in packages:
             src = game / pkg
             if not src.exists():
                 print("  missing:", pkg)
@@ -131,7 +138,7 @@ def main():
             except OSError:
                 subprocess.run(["cmd.exe", "/c", "mklink", "/H", win_path(dst), win_path(tfc)], check=False)
 
-        for tag, pkg, objs, modes in EXPORTS:
+        for tag, pkg, objs, modes in exports:
             out_dir = raw_win_linux / tag
             out_dir.mkdir(parents=True, exist_ok=True)
             cmd = [
@@ -141,15 +148,14 @@ def main():
             run(cmd, cwd=str(umodel.parent))
 
         print("Copying raw exports into", raw_repo)
-        for tag in {t for t, *_ in EXPORTS}:
+        for tag in {t for t, *_ in exports}:
             src = raw_win_linux / tag
             if src.exists():
                 shutil.copytree(src, raw_repo / tag, dirs_exist_ok=True)
 
-    if args.stadium:
-        print("Reading stadium placements")
-        game = Path(args.game) / "TAGame" / "CookedPCConsole"
-        for tag, pkg in STADIUM:
+    if args.arena:
+        print("Reading Champions Field (Day) placements")
+        for tag, pkg in ARENA:
             u = rlupk.RLUpk(str(game / f"{pkg}.upk"))
             comps = rlupk.extract_scene(u)
             secs = {}
@@ -168,9 +174,10 @@ def main():
     compose.build_car(lib, "octane", out / "octane.glb")
     compose.build_car(lib, "fennec", out / "fennec.glb")
     compose.build_ball(lib, out / "ball.glb")
-    if args.stadium:
-        compose.build_stadium(lib, out / "stadium-game.glb")
     compose.extras(lib, out / "textures")
+    if args.arena:
+        run(["node", str(HERE / "arena_bake.mjs"), str(raw_repo), str(lib.tex_dir), str(out / "textures")], cwd=str(REPO))
+        arena.build(lib, out / "champions_field_day.glb")
     lib.flush_textures()
     print("Done. Now run `pnpm models` to build public/models.")
 

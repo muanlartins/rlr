@@ -194,12 +194,15 @@ worker, e tudo o que aparece aqui vem dele.
 ## Modelos
 
 Os modelos do Octane e do Fennec (com as rodas OEM e as máscaras de pintura dos
-times), da bola e a textura de nuvem do boost vêm dos arquivos do próprio jogo
-(`TAGame/CookedPCConsole/*.upk`). Para refazê-los a partir da sua instalação:
+times), da bola, a textura de nuvem do boost e o estádio **Champions Field
+(Day)** (campo, arquibancadas, torcida, gols, placas e a iluminação do dia)
+vêm dos arquivos do próprio jogo (`TAGame/CookedPCConsole/*.upk`). Replays de
+`cs_day_p` usam esse estádio; os outros mapas continuam com o estádio desenhado.
+Para refazê-los a partir da sua instalação:
 
 ```sh
-pnpm extract   # lê os .upk com o UE Viewer (UModel) e monta assets-src/
-pnpm models    # comprime assets-src/ para public/models/
+pnpm extract --arena   # lê os .upk com o UE Viewer (UModel) e monta assets-src/ (carros, bola e arena)
+pnpm models            # comprime assets-src/ para public/models/
 ```
 
 `tools/rl/` tem o leitor dos pacotes (cabeçalho cifrado, tabela de chunks,
@@ -207,16 +210,18 @@ componentes e materiais), o ajuste da tabela de chunks para o UE Viewer e a
 montagem dos GLBs; `assets-src/` fica fora do repositório, os modelos prontos
 em `public/models/` ficam versionados. É preciso ter o Rocket League instalado
 e o `umodel_64.exe` em `tools/_umodel/win32/` (ou passar `--umodel`).
-`python3 tools/rl/extract.py --stadium` também extrai o Champions Field do jogo
-para `assets-src/stadium-game.glb`, mas ele é só para inspeção: a arena do site
-continua o estádio repintado com o campo HD desenhado (`scene/pitch.tsx`).
+`python3 tools/rl/extract.py --arena` exporta os seis pacotes `CS_Day_*` do
+Champions Field (Day), lê os componentes colocados no mapa e monta
+`assets-src/champions_field_day.glb` (`tools/rl/arena.py`); os nomes
+`CHN_Stadium_*` são do Forbidden Temple, não do Champions Field.
 
 ## Créditos
 
-- Modelos do Octane, do Fennec, da bola, rodas, texturas de pintura e nuvem do
-  boost: arquivos do Rocket League (Psyonix/Epic Games), extraídos da instalação
-  do jogo com o [UE Viewer](https://www.gildor.org/projects/umodel) (MIT) e
-  convertidos por `tools/rl/`.
+- Modelos do Octane, do Fennec, da bola, rodas, texturas de pintura, nuvem do
+  boost e o estádio Champions Field (Day): arquivos do Rocket League
+  (Psyonix/Epic Games), extraídos da instalação do jogo com o
+  [UE Viewer](https://www.gildor.org/projects/umodel) (MIT) e convertidos por
+  `tools/rl/`.
 - Estádio (fundos e arquibancadas): [Champions Field](https://sketchfab.com/3d-models/champions-field-rocket-league-stadium-6ea5ee0502ae432fbac3a4f8aaab61a5)
   por Prabhu Ram, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/),
   repintado, e com o campo trocado por um desenhado nas medidas do jogo.

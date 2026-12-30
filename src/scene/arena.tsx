@@ -2,9 +2,10 @@ import { Environment, Lightformer } from "@react-three/drei"
 import { Canvas, useFrame } from "@react-three/fiber"
 import { Suspense, useRef, type ReactNode } from "react"
 import { MathUtils, Vector3, type DirectionalLight } from "three"
+import { ChampionsField } from "./champions"
 import { Look } from "./look"
 import { Pitch } from "./pitch"
-import { Sky } from "./sky"
+import { Sky, SkyDay } from "./sky"
 import { Stadium } from "./stadium"
 import { Stands } from "./stands"
 
@@ -21,7 +22,7 @@ const focus = new Vector3()
  * jogo"). Near the floor it's ±22 m, ~1 cm a texel; from high up it widens to the whole pitch. Its centre moves by whole
  * texels so the shadows don't crawl as the camera moves.
  */
-function Sun() {
+function Sun({ intensity = 1.6 }: { intensity?: number }) {
   const light = useRef<DirectionalLight>(null)
   useFrame(({ camera }) => {
     const sun = light.current
@@ -48,7 +49,7 @@ function Sun() {
   return (
     <directionalLight
       ref={light}
-      intensity={1.6}
+      intensity={intensity}
       castShadow
       shadow-mapSize={[SHADOW_MAP, SHADOW_MAP]}
       shadow-bias={-0.0003}
@@ -59,8 +60,16 @@ function Sun() {
   )
 }
 
+/**
+ * What surrounds the pitch. `drawn` is RLR's own night arena (pitch, stands and
+ * repainted backdrop); `champions-day` is Champions Field (Day) built from the
+ * game's CS_Day packages, with its daytime sky and lighting, for `cs_day_p` replays.
+ */
+export type ArenaLook = "drawn" | "champions-day"
+
 /** The lit stadium and pitch, with whatever goes on it as children. */
-export function Arena({ children, onMissed }: { children: ReactNode; onMissed?: () => void }) {
+export function Arena({ children, onMissed, arena = "drawn" }: { children: ReactNode; onMissed?: () => void; arena?: ArenaLook }) {
+  const day = arena === "champions-day"
   return (
     <Canvas
       shadows
@@ -69,21 +78,29 @@ export function Arena({ children, onMissed }: { children: ReactNode; onMissed?: 
       gl={{ antialias: true, preserveDrawingBuffer: true }}
       onPointerMissed={onMissed}
     >
-      <color attach="background" args={["#050a1a"]} />
+      <color attach="background" args={[day ? "#9fc8f2" : "#050a1a"]} />
       {/* Close enough to dim the far end of the pitch a little and the stands more: the depth the eye reads. */}
-      <fog attach="fog" args={["#050a1a", 60, 330]} />
-      <hemisphereLight args={["#c9d6ff", "#0b1430", 0.6]} />
-      <Sun />
-      <Environment resolution={256}>
-        <Lightformer form="rect" intensity={2} position={[0, 30, 0]} rotation-x={Math.PI / 2} scale={[80, 100, 1]} />
-        <Lightformer form="rect" color="#85a7ff" intensity={1.5} position={[-60, 10, 0]} rotation-y={Math.PI / 2} scale={[100, 10, 1]} />
-        <Lightformer form="rect" color="#ffb067" intensity={1} position={[60, 10, 0]} rotation-y={-Math.PI / 2} scale={[100, 10, 1]} />
-      </Environment>
-      <Sky />
+      <fog attach="fog" args={day ? ["#b7d3f2", 260, 1400] : ["#050a1a", 60, 330]} />
+      <hemisphereLight args={day ? ["#dce9ff", "#7c8f6a", 0.95] : ["#c9d6ff", "#0b1430", 0.6]} />
+      <Sun intensity={day ? 2.6 : 1.6} />
+      {!day && (
+        <Environment resolution={256}>
+          <Lightformer form="rect" intensity={2} position={[0, 30, 0]} rotation-x={Math.PI / 2} scale={[80, 100, 1]} />
+          <Lightformer form="rect" color="#85a7ff" intensity={1.5} position={[-60, 10, 0]} rotation-y={Math.PI / 2} scale={[100, 10, 1]} />
+          <Lightformer form="rect" color="#ffb067" intensity={1} position={[60, 10, 0]} rotation-y={-Math.PI / 2} scale={[100, 10, 1]} />
+        </Environment>
+      )}
+      {day ? <SkyDay sun={SUN.toArray() as [number, number, number]} /> : <Sky />}
       <Suspense fallback={null}>
-        <Stadium />
-        <Stands />
-        <Pitch />
+        {day ? (
+          <ChampionsField />
+        ) : (
+          <>
+            <Stadium />
+            <Stands />
+            <Pitch />
+          </>
+        )}
       </Suspense>
       {children}
       <Look />

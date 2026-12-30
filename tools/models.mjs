@@ -2,8 +2,10 @@
 // which builds the cars, ball and boost textures from Rocket League's own game files
 // with UE Viewer).
 // Cars keep their wheels as separate nodes, so the player can spin and steer them.
-// The stadium (Champions Field, repainted, pitch removed) is built from
-// assets-src/champions_field.glb when present; otherwise the committed glb stays.
+// The repainted backdrop (stadium.glb) is rebuilt from assets-src/champions_field.glb
+// when present; otherwise the committed glb stays.
+// Champions Field (Day), the game's own arena, is built from
+// assets-src/champions_field_day.glb (pnpm extract --arena).
 import { NodeIO } from "@gltf-transform/core"
 import { ALL_EXTENSIONS } from "@gltf-transform/extensions"
 import { dedup, flatten, join, meshopt, prune, simplify, textureCompress, weld } from "@gltf-transform/functions"
@@ -70,11 +72,28 @@ async function stadium() {
   await io.write(`${OUT}/stadium.glb`, doc)
 }
 
+async function champions() {
+  const source = `${SRC}/champions_field_day.glb`
+  if (!existsSync(source)) {
+    console.log("champions: assets-src/champions_field_day.glb absent, keeping public/models/champions-field-day.glb")
+    return
+  }
+  const doc = await io.read(source)
+  await doc.transform(
+    dedup(),
+    prune(),
+    textureCompress({ encoder: sharp, targetFormat: "webp", resize: [1024, 1024], quality: 84 }),
+    meshopt({ encoder: MeshoptEncoder, level: "medium" }),
+  )
+  await io.write(`${OUT}/champions-field-day.glb`, doc)
+}
+
 mkdirSync(OUT, { recursive: true })
 await car("octane")
 await car("fennec")
 await ball()
 await stadium()
+await champions()
 
 // Extra textures the viewer reads directly (paint masks, boost noise).
 const extras = `${SRC}/textures`
