@@ -432,7 +432,7 @@ export async function looseFlipsOf(
   held: Held,
   match: Match,
   simulate: SimulateFrom,
-  /** The car and ball at a replay time, as the physics takes them (`play/rewind.ts`'s `carAt` and `bodyAt`). */
+  /** The car and ball at a replay time, as the physics takes them (`techniques/rewind.ts`'s `carAt` and `bodyAt`). */
   stateAt: (car: number, time: number) => { car: CarState; ball?: BodyState },
   progress?: (done: number, of: number) => void,
 ): Promise<LooseFlip[]> {

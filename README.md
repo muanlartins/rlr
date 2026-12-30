@@ -30,31 +30,11 @@ baixar).
 | S | Liga / desliga o som do jogo (boost e motor de cada carro, pulos, batidas, boost pads, gols, demolições e torcida) |
 | 9 | De cima |
 | 1–6 | Segue um jogador com as configurações de câmera dele (ou clique nele no topo) |
-| J | Jogar daqui com o jogador que você está seguindo |
 | P, A, C | Caneta, seta, círculo (de novo para largar a ferramenta) |
 | X | Apaga o desenho |
 | Esc | Larga a ferramenta |
 
 Os desenhos são do momento pausado: dar play apaga.
-
-## Jogar daqui (experimental)
-
-"Jogar daqui" (J) pega o carro do jogador que você está seguindo no momento
-pausado e passa para você, no [RocketSim](https://github.com/ZealanL/RocketSim),
-a física do Rocket League refeita por fora, no controle ou no teclado. Os outros
-seguem o replay, e a bola também, até você tocar nela: dali em diante a jogada é
-sua. R (Start no controle) tenta o mesmo momento de novo.
-
-O marcador de um gol na linha do tempo abre o gol: veja desde 5 s antes,
-defenda com alguém do time que tomou, ou marque de novo com alguém do time que
-fez. Cada tentativa diz como foi ("Defendeu!", "Tomou o gol") e entra na
-contagem.
-
-Enquanto joga: a velocidade do jogo (100% até 25%), o início (parado até o seu
-primeiro comando, ou com embalo de 2 s do replay), o fantasma do seu carro na
-partida para comparar, boost infinito e os controles (qualquer botão ou tecla,
-a zona morta do analógico, inclinação invertida; guardados no navegador).
-`?play` é o free play: um carro, a bola, boost infinito.
 
 ## Técnicas (experimental)
 
@@ -235,7 +215,7 @@ do replay. O atalho S liga e desliga.
   repintado, e com o campo trocado por um desenhado nas medidas do jogo.
 - Leitura dos replays: [subtr-actor](https://github.com/rlrml/subtr-actor) e
   [boxcars](https://github.com/nickbabcock/boxcars) (MIT).
-- Física do free play (`?play`): [RocketSim](https://github.com/ZealanL/RocketSim) por ZealanL (MIT), compilado
+- Física (RocketSim): [RocketSim](https://github.com/ZealanL/RocketSim) por ZealanL (MIT), compilado
   para o navegador, com paredes da arena desenhadas por nós em vez das do jogo.
 - Medidas do campo: os [useful game values](https://github.com/RLBot/wiki/blob/master/docs/v5/botmaking/useful-game-values.md) do RLBot.
 

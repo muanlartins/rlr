@@ -36,7 +36,7 @@ the game's. Read `README.md` for what it does and the credits.
 
 | Path | What |
 |---|---|
-| `src/main.tsx` | The pages by the query (`?play`, `?tecnicas`, none for the home), moved between with `history.pushState`, no reload, so files dropped on the home reach Técnicas |
+| `src/main.tsx` | The pages by the query (`?tecnicas`, `?girar`, `?chute`, none for the home), moved between with `history.pushState`, no reload, so files dropped on the home reach Técnicas |
 | `src/app.tsx` | The home (three doors: Replays, Prancheta, Técnicas; a `.replay` or a `jogo-….rlr` dropped anywhere opens in the right one), the player and the board |
 | `src/telao.ts`, `src/ui/games.tsx` | The telão (`?telao=1`): the live's video wall, and its list of the RLCS relay's games |
 | `src/replay/model.ts` | The `Replay` shape: per-frame typed arrays, already in scene space |
@@ -44,13 +44,12 @@ the game's. Read `README.md` for what it does and the credits.
 | `src/replay/sample.ts` | Finding the frame for a time, and smoothing between frames |
 | `src/playback.ts` | The playhead (time, playing, speed); the scene reads it every frame without React |
 | `src/audio/*` | Game sounds (`sound.ts`: `ReplaySound`, Web Audio, fed by the playhead and camera: per-car spatialised boost/engine/supersonic voices, jump/double-jump/dodge one-shots, ball hit/flying/rolling, boost pad pickups, goal horn/explosion/event/cheer, demo, crowd bed and final-ten-seconds countdown; `soundtrack.tsx` passes the camera's position and right axis). Toggled by S (`rlr:sound`) |
-| `src/scene/*` | The arena (`arena.tsx`: lights, sun shadow, sky; `champions.tsx` Champions Field (Day) from the game's own packages, used by `cs_day_p` replays, plus its material/sky shader patches; `sky.tsx` night and day skies; `stadium.tsx` repainted backdrop, `pitch.tsx`/`stands.tsx`/`shell.ts` drawn HD night arena for other maps and modes), cars, ball, boost, effects (`effects.tsx`), cameras (`cameras.tsx`, `follow.ts`, `rlCamera.ts` the game's own ball/car camera, `director.ts`), name tags; shared by the player and the board |
-| `src/ui/*` | Timeline (with the toolbar under it), scoreboard (its players are also the camera switch), announcer, drawing, icons, buttons |
+| `src/scene/*` | The arena (`arena.tsx`: lights, sun shadow, sky; `champions.tsx` Champions Field (Day) from the game's own packages, used by `cs_day_p` replays, plus its material/sky shader patches; `sky.tsx` night and day skies; `stadium.tsx` repainted backdrop, `pitch.tsx`/`stands.tsx`/`shell.ts` drawn HD night arena for other maps and modes), cars, ball, boost, effects (`effects.tsx`), cameras (`cameras.tsx`, `follow.ts`, `rlCamera.ts` the game's own ball/car camera, `director.ts`), name tags, shared presets (`presets.ts`: ball model URL, Luan's camera); shared by the player and the board |
+| `src/ui/*` | Timeline (with the toolbar under it), scoreboard (its players are also the camera switch), announcer, drawing, icons, buttons, `controls-sheet.tsx` (key/pad bindings sheet, used by Técnicas and Girar no ar) |
 | `src/studio/*` | The studio: the stream's recording in step with the replay, marks, OBS |
 | `src/board/*` | The tactics board: its model (pieces, pads, marks, the link format), the page, and what goes on the pitch |
 | `src/physics/*` | RocketSim in the browser: `sim.ts` over the wasm, `arena-mesh.ts` (our walls for it), `input.ts` (controller, keyboard) by `bindings.ts` (`rlr:controls`) |
-| `src/play/*` | Playing on the physics: `session.ts` (a try: run-up, hand-over, judging the play's goal, the tally; no React), `rewind.ts` (a replay's moment as the physics' state), `play.tsx` (the page, its options in `rlr:play-options`; "Parado" (still) is the default start), `controls-sheet.tsx` |
-| `src/techniques/*` | Técnicas: `keys.ts` (a recipe's key holds and what the game makes of them, as `Input.readKeys`), `recipes.ts` (written by `pnpm techniques`), `catalog.ts` (names, stages, kickoffs and sides, a recipe as moments, grading a try), `attempt.ts` (a run on the physics, no React; in a stage, the keys that aren't yours are the recipe's), `roll.tsx` (the keys along the clock), `page.tsx` (`?tecnicas`, options in `rlr:techniques`), `from-game.ts` + `game-panel.tsx` ("Do jogo": your kickoffs from a replay and the recorded keys) |
+| `src/techniques/*` | Técnicas: `keys.ts` (a recipe's key holds and what the game makes of them, as `Input.readKeys`), `recipes.ts` (written by `pnpm techniques`), `catalog.ts` (names, stages, kickoffs and sides, a recipe as moments, grading a try), `attempt.ts` (a run on the physics, no React; in a stage, the keys that aren't yours are the recipe's), `roll.tsx` (the keys along the clock), `page.tsx` (`?tecnicas`, options in `rlr:techniques`), `from-game.ts` + `game-panel.tsx` ("Do jogo": your kickoffs from a replay and the recorded keys), `rewind.ts` (a replay's moment as the physics' state, for Do jogo), `sim.tsx` (`SimCar`: a physics car drawn with its model, wheels and flame) |
 | `src/rotation/*` | Girar no ar (`?girar`, options in `rlr:rotation`): `air.ts` (RocketSim's air control and a flight's boost and gravity, held to the wasm by `tools/rotation/check*.ts`), `flight.ts` (the situations, the touch, the search), `flights.ts` (written by `pnpm flights`, research only now), `marks.ts` (written by `pnpm marks`), `rig.tsx` (the box, the vectors and the panel drawn on the car), `secret.tsx` ("O segredo", the default), `move.tsx` ("Movimento"), `practice.tsx` ("Girar parado"), `shadows.tsx` ("Sombras"), `stage.tsx` (the clock, transport, key lanes and car the views share), `page.tsx` |
 | `src/shots/*` | Chute forte (`?chute`, speed in `rlr:shots`): `page.tsx` (three scenes as tabs, each four shots side by side on one clock, their touches lined up), `demos.ts` (written by `pnpm shots`) |
 | `tools/shots/*` | `shot.ts` (one shot on the page's wasm: a car at a still ball, ground or air, jump, air control, flip, powerslide; the ball's speed out and where on the hitbox it touched), `optimize.ts` (the shared search: random tries, then walking the best), `search.ts` + `run.sh` (the hardest shot per situation; `ROBUST=1` scores the mean over the flip ±2 ticks), `flips.ts` (which flip, per speed), `angle.ts` (a ball sent off the car's way, per technique), `timing.ts`, `lever.ts`, `side.ts`, `coming.ts` (sweeps), `demos.ts` (`pnpm shots`) |
@@ -310,19 +309,9 @@ the game's. Read `README.md` for what it does and the credits.
   and a body's rotation matrix into a quaternion with the car's own X ahead, Y up, Z right.
 - It ticks at 120 a second off the frame clock (at most 12 ticks a frame); drawing interpolates between
   the last two ticks.
-- **Playing from a moment.** Replays carry no controller inputs, so the other players can't be simulated,
-  only played back: every tick each other car is set to the replay's state (position, rotation, velocity,
-  angular velocity, boost) and the physics steps once, so they still bump, demolish and hit the ball. The
-  ball is set from the replay too until your car touches it (RocketSim's `ballHitInfo`); then it's left to
-  the physics. A car the replay has nothing for is taken off the pitch (demolished, parked outside the
-  walls). What your car has used in the air comes from the replay's jump flags (`carAt`); pads from the
-  replay's pickups. A moment with no ball (a goal being celebrated) starts at the next kickoff, and a
-  kickoff's countdown holds your car until the go. With the run-up, the replay plays 2 s (less if a goal or
-  the recording's start is closer) with your car on it too, then hands it over; touches before the hand-over
-  don't count as yours. A play's goal is the one given (from the timeline's goal menu) or the replay's next
-  within 10 s: saving it means no goal by that team until 1 s past its time in the replay. Angular velocity is in the replay in hundredths of a
-  radian a second; `Track.spin` is rad/s, remapped like positions.
-- Mouse buttons are inputs (left boost, right jump, the game's defaults), so the play page's own buttons
+- Angular velocity is in the replay in hundredths of a radian a second; `Track.spin` is rad/s, remapped like
+  positions.
+- Mouse buttons are inputs (left boost, right jump, the game's defaults), so a physics page's own buttons
   and panels carry `data-ui`, which `Input` ignores: React's `stopPropagation` can't stop its native listener.
 
 ## The techniques
@@ -615,7 +604,7 @@ the game's. Read `README.md` for what it does and the credits.
 
 - `?telao=1` is the player as the RLCS co-stream's video wall (Luan's site's `public/stream/rlcs.html` shows it in an
   iframe, about 1500 px wide, clicked through OBS's Interact window): no home or doors, no Prancheta, Estúdio,
-  full screen or "Jogar daqui"; the timeline, scoreboard, cameras and drawing stay, bigger. `&t=` seeks there on
+  full screen or free play; the timeline, scoreboard, cameras and drawing stay, bigger. `&t=` seeks there on
   the first replay; `&escala=` sets the size (else the window's width over 1150, 1.15–2).
 - The size is CSS `zoom` on the overlays only (scoreboard, bottom controls, the list), never on the canvas or the
   name tags, which are placed in the page's pixels. Chrome doesn't scale a zoomed box's percentage sizes back, so

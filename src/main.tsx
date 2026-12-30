@@ -1,14 +1,13 @@
 import { StrictMode, useEffect, useState } from "react"
 import { createRoot } from "react-dom/client"
 import { App } from "./app"
-import { PlayPage } from "./play/play"
 import { RotationPage } from "./rotation/page"
 import { ShotsPage } from "./shots/page"
 import { TechniquesPage } from "./techniques/page"
 import "./index.css"
 
 /**
- * The pages, by the address's query (`?play`, `?tecnicas`, `?girar`, `?chute`, nothing for the home and the replays), moved between
+ * The pages, by the address's query (`?tecnicas`, `?girar`, `?chute`, nothing for the home and the replays), moved between
  * without reloading, so a file dropped on one page can open on another.
  */
 function Root() {
@@ -28,7 +27,6 @@ function Root() {
   }
   const home = () => go("")
   const query = new URLSearchParams(search)
-  if (query.has("play")) return <PlayPage onClose={home} />
   if (query.has("girar")) return <RotationPage onClose={home} />
   if (query.has("chute")) return <ShotsPage onClose={home} />
   if (query.has("tecnicas")) return <TechniquesPage key={handed ? "handed" : "page"} files={handed} onClose={home} />

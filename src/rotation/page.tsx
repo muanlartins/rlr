@@ -10,7 +10,7 @@
  */
 import { useEffect, useRef, useState } from "react"
 import { Input } from "../physics/input"
-import { ControlsSheet } from "../play/controls-sheet"
+import { ControlsSheet } from "../ui/controls-sheet"
 import { Choices, Option } from "../ui/choices"
 import { PadIcon } from "../ui/icons"
 import { MoveView } from "./move"

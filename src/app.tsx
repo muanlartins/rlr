@@ -3,15 +3,14 @@ import { BoardPage, savedBoard } from "./board/board"
 import { decode, fromReplay, kickoff, type Board } from "./board/model"
 import { Playback, usePlayback } from "./playback"
 import { loadReplay } from "./replay/load"
-import { BALL_CAM, type Car, type Goal, type Replay } from "./replay/model"
+import { BALL_CAM, type Car, type Replay } from "./replay/model"
 import { gaps, momentAt } from "./replay/sample"
 import type { View } from "./scene/cameras"
 import { TEAMS } from "./scene/field"
 import { Scene } from "./scene/scene"
 import { Announcer } from "./ui/announcer"
 import { ArrowIcon, BoardIcon, DirectorIcon, KeysIcon, ReplayIcon, CircleIcon, ClearIcon, FullScreenIcon, GamesIcon, OrbitIcon, OverheadIcon, PenIcon, StudioIcon, TacticIcon, SoundIcon, MuteIcon } from "./ui/icons"
-import { PlayFromHere, Segment, ToolButton } from "./ui/toolbar"
-import { PlayPage, type From } from "./play/play"
+import { Segment, ToolButton } from "./ui/toolbar"
 import { BoostGauge } from "./ui/boost"
 import { Scoreboard } from "./ui/scoreboard"
 import { LibraryButtons, LibraryList, MatchPicker, PlayList, playName, playsOf, type Library } from "./studio/library"
@@ -20,7 +19,7 @@ import type { Play } from "./studio/plays"
 import { StudioBar, StudioVideo, useLineUp, useSync, type Screen } from "./studio/studio"
 import { toReplay } from "./studio/sync"
 import { INKS, Sketch, type Stroke, type Tool } from "./ui/sketch"
-import { clock, GOAL_LEAD, Timeline } from "./ui/timeline"
+import { clock, Timeline } from "./ui/timeline"
 import { GamesPanel } from "./ui/games"
 import { relayState, replayUrl, START, TELAO, telaoScale, type RelayReplay } from "./telao"
 
@@ -44,8 +43,6 @@ export function App({ onTechniques, onRotation, onShots }: { onTechniques: (file
   /** Recording shorts: the day's plays, best first, and the one on screen. */
   const [short, setShort] = useState<{ live: Live; plays: Play[]; play: Play }>()
   const [finding, setFinding] = useState<string>()
-  /** Playing a replay's moment as one of its players. */
-  const [playing, setPlaying] = useState<From>()
   /** A file is being dragged over the home. */
   const [dragging, setDragging] = useState(false)
   /** The telão: the event's game on screen (for its teams' names), and where the first replay starts (`&t=`). */
@@ -158,13 +155,6 @@ export function App({ onTechniques, onRotation, onShots }: { onTechniques: (file
     }
   }, [open, onTechniques])
 
-  if (playing) {
-    const back = () => {
-      setResume(playing.time)
-      setPlaying(undefined)
-    }
-    return <PlayPage from={playing} onClose={back} />
-  }
   if (board) {
     const close = () => {
       history.replaceState(null, "", `${location.pathname}${location.search}`)
@@ -190,7 +180,6 @@ export function App({ onTechniques, onRotation, onShots }: { onTechniques: (file
         />
       ),
     }
-    const playMoment = (time: number, car: number, goal?: Goal) => setPlaying({ replay: state.replay, time: inPlay(state.replay, time), car, goal })
     const telao = TELAO ? { game, onGame: openGame } : undefined
     return (
       <Player
@@ -198,7 +187,6 @@ export function App({ onTechniques, onRotation, onShots }: { onTechniques: (file
         replay={state.replay}
         at={resume ?? (TELAO ? telaoStart : undefined)}
         onBoard={openBoard}
-        onPlay={playMoment}
         vod={vod}
         onVod={setVod}
         picker={short ? undefined : picker}
@@ -301,14 +289,6 @@ function Door({ icon, title, text, note, children }: { icon: ReactNode; title: s
   )
 }
 
-/** `time`, or if the ball isn't on the pitch then (a goal being celebrated, the game's goal replay), the next kickoff. */
-function inPlay(replay: Replay, time: number) {
-  let { frame } = momentAt(replay.times, time)
-  if (replay.ball.present[frame]) return time
-  while (frame < replay.times.length - 1 && !replay.ball.present[frame]) frame++
-  return replay.times[frame]
-}
-
 const isVideo = (file: File) => file.type.startsWith("video/") || /\.(mp4|mkv|mov|webm)$/i.test(file.name)
 
 /** The author's site, in the language of the domain RLR is served from (English elsewhere). */
@@ -330,7 +310,6 @@ function Player({
   replay,
   at,
   onBoard,
-  onPlay,
   vod,
   onVod,
   picker,
@@ -340,8 +319,6 @@ function Player({
   replay: Replay
   at?: number
   onBoard: (time: number) => void
-  /** Plays on from a moment as one of the players, maybe for one goal (to save it or score it again). */
-  onPlay: (time: number, car: number, goal?: Goal) => void
   vod?: File
   onVod: (file: File) => void
   picker?: ReactNode
@@ -501,11 +478,6 @@ function Player({
         h: () => setHitbox((on) => !on),
         s: () => setSound((on) => !on),
         Escape: () => setTool(undefined),
-        j: () => {
-          if (view.kind !== "player") return
-          playback.set({ playing: false })
-          onPlay(playback.time, view.car)
-        },
       }
       replay.cars.forEach((_, index) => (keys[String(index + 1)] = () => follow(index)))
       const action = keys[event.key]
@@ -515,7 +487,7 @@ function Player({
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [replay, playback, follow, view, onPlay])
+  }, [replay, playback, follow, view])
 
   useEffect(() => setView((current) => (current.kind === "player" ? { ...current, ballCam } : current)), [ballCam])
 
@@ -593,14 +565,6 @@ function Player({
       )}
     </>
   )
-  const playGoal = (goal: Goal, car: number) => {
-    playback.set({ playing: false })
-    onPlay(goal.time - GOAL_LEAD, car, goal)
-  }
-  const playFrom = (car: number) => {
-    playback.set({ playing: false })
-    onPlay(playback.time, car)
-  }
   const tools = { pen: { icon: <PenIcon />, name: "Caneta", key: "P" }, arrow: { icon: <ArrowIcon />, name: "Seta", key: "A" }, circle: { icon: <CircleIcon />, name: "Círculo", key: "C" } } as const
   // Under the timeline: how to look (the players themselves are up top), what to draw, and what to do with the moment.
   const controls = (
@@ -697,9 +661,6 @@ function Player({
             <FullScreenIcon />
           </ToolButton>
         )}
-        <span className="ml-2">
-          <PlayFromHere replay={replay} followed={view.kind === "player" ? view.car : undefined} onPlay={playFrom} />
-        </span>
       </div>
       )}
     </div>
@@ -721,7 +682,7 @@ function Player({
           {short.list}
           <div className="space-y-2 [&>*]:pointer-events-auto">
             {bar}
-            <Timeline replay={replay} playback={playback} range={range} ticks={ticks} onPlayGoal={playGoal}>
+            <Timeline replay={replay} playback={playback} range={range} ticks={ticks}>
               {controls}
             </Timeline>
           </div>
@@ -746,7 +707,7 @@ function Player({
         {gauge}
         {bar}
         {telao && !games && <GoalChips replay={replay} playback={playback} />}
-        <Timeline replay={replay} playback={playback} range={range} ticks={ticks} onPlayGoal={telao ? undefined : playGoal}>
+        <Timeline replay={replay} playback={playback} range={range} ticks={ticks}>
           {controls}
         </Timeline>
       </div>
