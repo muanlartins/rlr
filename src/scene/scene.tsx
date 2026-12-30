@@ -3,6 +3,7 @@ import { Suspense, type RefObject } from "react"
 import { Quaternion } from "three"
 import { Soundtrack } from "../audio/soundtrack"
 import type { Playback } from "../playback"
+import { PONTE } from "../ponte"
 import type { Replay } from "../replay/model"
 import { momentAt, poseAt } from "../replay/sample"
 import { Arena } from "./arena"
@@ -71,6 +72,9 @@ export function Scene({
 
 /** Moves the playhead with real time, before anything reads it this frame. */
 function Clock({ playback }: { playback: Playback }) {
-  useFrame((_, delta) => playback.advance(Math.min(delta, 0.1)), -1)
+  useFrame(({ camera }, delta) => {
+    playback.advance(Math.min(delta, 0.1))
+    if (PONTE) window.__rlrCamera = camera
+  }, -1)
   return null
 }

@@ -21,6 +21,7 @@ import { toReplay } from "./studio/sync"
 import { INKS, Sketch, type Stroke, type Tool } from "./ui/sketch"
 import { clock, Timeline } from "./ui/timeline"
 import { GamesPanel } from "./ui/games"
+import { PONTE, renamed, renameInPlace } from "./ponte"
 import { relayState, replayUrl, START, TELAO, telaoScale, type RelayReplay } from "./telao"
 
 type State = { status: "empty" } | { status: "loading"; name: string } | { status: "error"; message: string } | { status: "ready"; replay: Replay }
@@ -52,7 +53,7 @@ export function App({ onTechniques, onRotation, onShots }: { onTechniques: (file
   const open = useCallback(async (bytes: Promise<ArrayBuffer>, name: string) => {
     setState({ status: "loading", name })
     try {
-      setState({ status: "ready", replay: await loadReplay(await bytes, name) })
+      setState({ status: "ready", replay: renamed(await loadReplay(await bytes, name)) })
     } catch (error) {
       setState({ status: "error", message: String(error) })
     }
@@ -97,6 +98,14 @@ export function App({ onTechniques, onRotation, onShots }: { onTechniques: (file
       (error) => setFinding(`Não deu para ler a sessão (${error})`),
     )
   }
+
+  // The Sala de Análise hands over the replays it's given.
+  useEffect(() => {
+    if (PONTE) window.__rlrOpen = (bytes, name) => void open(Promise.resolve(bytes), name)
+  }, [open])
+  useEffect(() => {
+    if (PONTE) window.__rlrError = state.status === "error" ? state.message : ""
+  }, [state])
 
   // ?replay=<url> opens a replay straight away.
   useEffect(() => {
@@ -446,6 +455,20 @@ function Player({
     [playback],
   )
 
+  const [, setRenames] = useState(0)
+  useEffect(() => {
+    if (!PONTE) return
+    const rename = (names: string[]) => {
+      renameInPlace(replay, names)
+      setRenames((times) => times + 1)
+    }
+    const ponte = { replay, playback, setView, setTool, setInk, clear: () => setStrokes([]), rename }
+    window.__rlr = ponte
+    return () => {
+      if (window.__rlr === ponte) window.__rlr = undefined
+    }
+  }, [replay, playback])
+
   const follow = useCallback((car: number) => setView({ kind: "player", car, ballCam }), [ballCam])
 
   // Once the studio knows the match, it sees it from Luan's car, as the recording does.
@@ -507,7 +530,7 @@ function Player({
         <span
           key={car.id}
           ref={(tag) => void (tags.current[index] = tag)}
-          className={`pointer-events-none invisible absolute left-0 top-0 whitespace-nowrap rounded-full px-2 py-0.5 font-medium text-white shadow ${telao ? "text-[18px]" : "text-[11px]"}`}
+          className={`pointer-events-none invisible absolute left-0 top-0 whitespace-nowrap rounded-full px-2 py-0.5 font-medium text-white shadow ${telao || PONTE ? "text-[18px]" : "text-[11px]"}`}
           style={{ background: `${TEAMS[car.team].color}cc` }}
         >
           {car.name}
@@ -517,7 +540,7 @@ function Player({
       {shown === "3d" && <Announcer replay={replay} playback={playback} />}
       <Sketch tool={tool} color={ink} strokes={strokes} onChange={setStrokes} />
 
-      {shown === "3d" && (
+      {shown === "3d" && !PONTE && (
         <div className="pointer-events-none absolute left-0 top-0 p-4" style={{ zoom, width: width / zoom }}>
           <Scoreboard
             replay={replay}
@@ -665,6 +688,8 @@ function Player({
       )}
     </div>
   )
+
+  if (PONTE) return <main className="relative h-screen w-screen overflow-hidden bg-[#050a1a] text-[#f4f5f7]">{picture}</main>
 
   if (short) {
     return (
