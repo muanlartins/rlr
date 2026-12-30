@@ -178,7 +178,12 @@ the game's. Read `README.md` for what it does and the credits.
   `fennec_mask.webp`): red takes the primary team colour, green accents take the
   secondary, and blue is the glass (the diffuse is black there, so `car.tsx` keeps
   it dark and glossy rather than painting it); `car.tsx` mixes them in
-  `onBeforeCompile`. Chassis parts glow through their emissive map: the Octane's
+  `onBeforeCompile`. Painted bodies are `MeshPhysicalMaterial`s with a clear coat
+  (`clearcoat` 1, `clearcoatRoughness` 0.06) over a slightly metallic paint base
+  (metalness 0.35, roughness 0.42, `envMapIntensity` 2.2); the day arena adds a small
+  `Environment` (sky sphere, turf ground, bright sun sphere, `environmentIntensity`
+  0.35) so the paint, glass and stadium metals reflect the daylight without washing
+  the arena out. Chassis parts glow through their emissive map: the Octane's
   `Pepe_Parts_RGB` is already colour; the Fennec's `Chassis_Grain_PBR` only has
   the rear-light mask in its alpha, which `tex.mjs` (`alphaToRgb`) bakes red into
   `chassis_grain_emit.webp`. The Fennec's lenses are the `Body_Grain_Lenses_SM`

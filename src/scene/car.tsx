@@ -1,7 +1,7 @@
 import { useGLTF, useTexture } from "@react-three/drei"
 import { useFrame } from "@react-three/fiber"
 import { useMemo, useRef } from "react"
-import { Box3, Color, Group, MathUtils, NoColorSpace, Vector3, type Mesh, type MeshStandardMaterial, type Object3D, type Texture } from "three"
+import { Box3, Color, Group, MathUtils, MeshPhysicalMaterial, MeshStandardMaterial, NoColorSpace, Vector3, type Mesh, type Object3D, type Texture } from "three"
 import type { Body, Car as CarData, Replay } from "../replay/model"
 import { BOOSTING } from "../replay/model"
 import { momentAt, poseAt, type Moment } from "../replay/sample"
@@ -103,8 +103,17 @@ function build(scene: Object3D, team: 0 | 1, mask: Texture) {
   car.traverse((part) => {
     const mesh = part as Mesh
     if (!mesh.isMesh) return
-    const material = (mesh.material as MeshStandardMaterial).clone()
-    if (/Body_/.test(material.name) && material.map) {
+    const source = mesh.material as MeshStandardMaterial
+    const painted = /Body_/.test(source.name) && Boolean(source.map)
+    // Painted bodies use a physical material for the clear coat of car paint over the diffuse/paint base.
+    let material: MeshStandardMaterial = source.clone()
+    if (painted) {
+      const physical = new MeshPhysicalMaterial()
+      MeshStandardMaterial.prototype.copy.call(physical, source)
+      physical.name = source.name
+      material = physical
+    }
+    if (painted) {
       // The body's diffuse is a white/grey shading map: the game's mask says which panels take the
       // team paint (red), the glass (blue: the diffuse there is black, so keep it dark) and accents (green).
       const uniforms = { uMask: { value: mask }, uPrimary: { value: primary }, uSecondary: { value: secondary } }
@@ -128,9 +137,18 @@ function build(scene: Object3D, team: 0 | 1, mask: Texture) {
       }
       material.customProgramCacheKey = () => "rlr-painted-body"
       material.color.set("#ffffff")
+      // Glossy paint finish: a tinted metallic base under a sharp clear coat so the sky and sun glint off the paint.
+      material.metalness = 0.35
+      material.roughness = 0.42
+      const physical = material as MeshPhysicalMaterial
+      physical.clearcoat = 1
+      physical.clearcoatRoughness = 0.06
+      material.envMapIntensity = 2.2
     } else if (/Chassis/.test(material.name)) {
-      material.envMapIntensity = 1.1
+      material.envMapIntensity = 2.0
       if (material.emissiveMap) material.emissiveIntensity = 1.6
+    } else {
+      material.envMapIntensity = Math.max(material.envMapIntensity, 1.5)
     }
     mesh.material = material
     mesh.castShadow = true

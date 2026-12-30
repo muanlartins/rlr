@@ -1,7 +1,7 @@
 import { Environment, Lightformer } from "@react-three/drei"
 import { Canvas, useFrame } from "@react-three/fiber"
 import { Suspense, useRef, type ReactNode } from "react"
-import { MathUtils, Vector3, type DirectionalLight } from "three"
+import { BackSide, MathUtils, Vector3, type DirectionalLight } from "three"
 import { ChampionsField } from "./champions"
 import { Look } from "./look"
 import { Pitch } from "./pitch"
@@ -83,7 +83,24 @@ export function Arena({ children, onMissed, arena = "drawn" }: { children: React
       <fog attach="fog" args={day ? ["#b7d3f2", 260, 1400] : ["#050a1a", 60, 330]} />
       <hemisphereLight args={day ? ["#dce9ff", "#7c8f6a", 0.95] : ["#c9d6ff", "#0b1430", 0.6]} />
       <Sun intensity={day ? 2.6 : 1.6} />
-      {!day && (
+      {day ? (
+        // A small daylight environment for reflections (glossy car paint, the stadium's metals): blue sky above, green
+        // turf below and the sun itself, at a low intensity so it doesn't wash the lit arena out.
+        <Environment resolution={256} frames={1} environmentIntensity={0.35}>
+          <mesh scale={100}>
+            <sphereGeometry args={[1, 32, 16]} />
+            <meshBasicMaterial color="#8fc2f5" side={BackSide} />
+          </mesh>
+          <mesh position={[0, -30, 0]} rotation-x={-Math.PI / 2} scale={[160, 160, 1]}>
+            <planeGeometry />
+            <meshBasicMaterial color="#5c7a4c" />
+          </mesh>
+          <mesh position={[SUN.x * 60, SUN.y * 60, SUN.z * 60]}>
+            <sphereGeometry args={[7, 16, 8]} />
+            <meshBasicMaterial color={[12, 11.5, 10]} toneMapped={false} />
+          </mesh>
+        </Environment>
+      ) : (
         <Environment resolution={256}>
           <Lightformer form="rect" intensity={2} position={[0, 30, 0]} rotation-x={Math.PI / 2} scale={[80, 100, 1]} />
           <Lightformer form="rect" color="#85a7ff" intensity={1.5} position={[-60, 10, 0]} rotation-y={Math.PI / 2} scale={[100, 10, 1]} />
