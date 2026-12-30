@@ -1,8 +1,14 @@
 import { useGLTF, useTexture } from "@react-three/drei"
+import { useFrame } from "@react-three/fiber"
 import { useMemo } from "react"
 import {
-  ClampToEdgeWrapping, DoubleSide, Mesh, MeshStandardMaterial, NoColorSpace, RepeatWrapping, type Object3D, type Texture,
+  AdditiveBlending, ClampToEdgeWrapping, DoubleSide, Mesh, MeshStandardMaterial, NoColorSpace, Quaternion, RepeatWrapping, Vector3,
+  type Object3D, type Texture,
 } from "three"
+import type { Playback } from "../playback"
+import type { Replay } from "../replay/model"
+import { momentAt, poseAt } from "../replay/sample"
+import { arenaShell } from "./shell"
 
 const MODEL = `${import.meta.env.BASE_URL}models/champions-field-day.glb`
 const GRASS_PATTERN = `${import.meta.env.BASE_URL}models/grass_pattern.webp`
@@ -11,6 +17,7 @@ const GRASS_GRAIN = `${import.meta.env.BASE_URL}models/grass_grain.webp`
 const GRASS_GRAIN_MASK = `${import.meta.env.BASE_URL}models/grass_grain_mask.webp`
 const GRASS_BLADES = `${import.meta.env.BASE_URL}models/grass_blades.webp`
 const GRASS_LIGHT = `${import.meta.env.BASE_URL}models/grass_light.webp`
+const FORCEFIELD_HEX = `${import.meta.env.BASE_URL}models/forcefield_hex.webp`
 
 type Shader = { vertexShader: string; fragmentShader: string }
 
@@ -152,6 +159,28 @@ export function prepareChampionsScene(
       patchTeamGlow(material, 1.7)
     } else if (TEAM_STRIPS.test(name)) {
       patchTeamGlow(material, 1.5)
+    } else if (/CS_ForceField_HexGage_Day_MIC$/.test(name)) {
+      // The force field's frame strips (CS_Lattice_01, the game's thin ribs and roof rim): clean additive team glow.
+      material.emissiveMap = null
+      material.blending = AdditiveBlending
+      material.transparent = true
+      material.depthWrite = false
+      material.opacity = 1
+      material.color.setRGB(0, 0, 0)
+      material.emissive.setRGB(1, 1, 1)
+      material.roughness = 1
+      material.metalness = 0
+      patchTeamGlow(material, 0.32)
+    } else if (/:(StadiumGlass_Mat)$/.test(name)) {
+      // The arena's glass wall: a bluish pane with a little sheen and sky reflection so the boundary reads.
+      material.opacity = 0.26
+      material.color.setRGB(0.58, 0.74, 1.0)
+      material.metalness = 0.35
+      material.roughness = 0.05
+      material.envMapIntensity = 2.2
+    } else if (/:(GoalHexGlass_MIC)$/.test(name)) {
+      material.opacity = 0.36
+      material.envMapIntensity = 2.0
     }
     if (/TC_AdScreen/.test(name)) {
       // The LED ribbons are seen at grazing angles: without anisotropic filtering the mips blur the ads to blue.
@@ -166,14 +195,89 @@ export function prepareChampionsScene(
   })
 }
 
+/**
+ * The arena's force field wall: the boundary around the pitch (walls, rounded corners and ceiling ramp from the
+ * physics outline, like the night arena's glass) traced with the game's hex lattice (`forcefield_hex.webp`), faint
+ * everywhere, tinted blue/orange by half, and lighting up near the ball as the game's `ForceField_HexGage` shader
+ * does (`BallPosition`). Drawn additively over the arena so the players and crowd stay visible through it.
+ */
+function Forcefield({ replay, playback, hex }: { replay: Replay; playback: Playback; hex: Texture }) {
+  const geometry = useMemo(() => arenaShell(() => 1).walls, [])
+  const lines = useMemo(() => {
+    hex.wrapS = hex.wrapT = RepeatWrapping
+    hex.flipY = false
+    hex.colorSpace = NoColorSpace
+    hex.needsUpdate = true
+    return {
+      uHex: { value: hex },
+      uBall: { value: new Vector3(0, -1000, 0) },
+      uTile: { value: 10.0 },
+    }
+  }, [hex])
+  const ball = useMemo(() => new Vector3(), [])
+  const spin = useMemo(() => new Quaternion(), [])
+  useFrame(() => {
+    const moment = momentAt(replay.times, playback.time)
+    if (poseAt(replay.ball, replay.times, moment, ball, spin)) lines.uBall.value.copy(ball)
+    else lines.uBall.value.set(0, -1000, 0)
+  })
+  return (
+    <mesh geometry={geometry} frustumCulled={false} renderOrder={5}>
+      <shaderMaterial
+        uniforms={lines}
+        transparent
+        depthWrite={false}
+        side={DoubleSide}
+        blending={AdditiveBlending}
+        vertexShader={FORCEFIELD_VERTEX}
+        fragmentShader={FORCEFIELD_FRAGMENT}
+      />
+    </mesh>
+  )
+}
+
+const FORCEFIELD_VERTEX = /* glsl */ `
+  varying vec2 vUv;
+  varying vec3 vWorld;
+  varying vec3 vNormal;
+  void main() {
+    vUv = uv;
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    vWorld = wp.xyz;
+    vNormal = normalize(mat3(modelMatrix) * normal);
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
+`
+
+const FORCEFIELD_FRAGMENT = /* glsl */ `
+  uniform sampler2D uHex;
+  uniform vec3 uBall;
+  uniform float uTile;
+  varying vec2 vUv;
+  varying vec3 vWorld;
+  varying vec3 vNormal;
+  void main() {
+    float line = texture2D(uHex, vUv / uTile).r;
+    vec3 tint = mix(vec3(0.30, 0.60, 1.45), vec3(1.42, 0.50, 0.16), smoothstep(-28.0, 28.0, vWorld.z));
+    vec3 toEye = normalize(cameraPosition - vWorld);
+    float fres = pow(1.0 - abs(dot(normalize(vNormal), toEye)), 3.0);
+    float dBall = distance(vWorld, uBall);
+    float nearBall = exp(-dBall * dBall / 36.0);
+    float lift = mix(0.55, 1.0, smoothstep(21.0, 4.0, vWorld.y));
+    float glow = line * (0.05 + 0.065 * lift + 0.9 * nearBall);
+    vec3 col = tint * glow + tint * (fres * 0.085 + 0.006);
+    gl_FragColor = vec4(col, 1.0);
+  }
+`
+
 /** Champions Field (Day), assembled from the game's own CS_Day packages. */
-export function ChampionsField({ url = MODEL }: { url?: string }) {
+export function ChampionsField({ url = MODEL, replay, playback }: { url?: string; replay?: Replay; playback?: Playback }) {
   const { scene } = useGLTF(url)
-  const [pattern, mask, grain, grainMask, blades, light] = useTexture([
-    GRASS_PATTERN, GRASS_MASK, GRASS_GRAIN, GRASS_GRAIN_MASK, GRASS_BLADES, GRASS_LIGHT,
+  const [pattern, mask, grain, grainMask, blades, light, forcefield] = useTexture([
+    GRASS_PATTERN, GRASS_MASK, GRASS_GRAIN, GRASS_GRAIN_MASK, GRASS_BLADES, GRASS_LIGHT, FORCEFIELD_HEX,
   ])
   useMemo(() => {
-    for (const texture of [pattern, mask, grain, grainMask, blades, light]) {
+    for (const texture of [pattern, mask, grain, grainMask, blades, light, forcefield]) {
       texture.flipY = false
       texture.colorSpace = NoColorSpace
       texture.needsUpdate = true
@@ -190,7 +294,12 @@ export function ChampionsField({ url = MODEL }: { url?: string }) {
     blades.anisotropy = 4
     prepareChampionsScene(scene, pattern, mask, grain, grainMask, blades, light)
   }, [scene, pattern, mask, grain, grainMask, blades, light])
-  return <primitive object={scene} />
+  return (
+    <>
+      <primitive object={scene} />
+      {replay && playback && <Forcefield replay={replay} playback={playback} hex={forcefield} />}
+    </>
+  )
 }
 
 useGLTF.preload(MODEL)
@@ -200,3 +309,4 @@ useTexture.preload(GRASS_GRAIN)
 useTexture.preload(GRASS_GRAIN_MASK)
 useTexture.preload(GRASS_BLADES)
 useTexture.preload(GRASS_LIGHT)
+useTexture.preload(FORCEFIELD_HEX)

@@ -123,9 +123,16 @@ the game's. Read `README.md` for what it does and the credits.
   painted zones take the team colour by half (blue z<0, orange z>0), lines stay white. Team tint also applies to
   `TC_FieldTrimGlow*`/`CS_LCD_glow_MAT` and trim glow (all blue on Blue's half z<0 and orange on Orange's z>0).
   `champions.tsx` disables arena shadow casting, and the spectator card clouds `CS_Crowd_Final_01/02` are world-placed
-  from `CS_Day_P` (not in the mesh collectors) and coloured per card into vertex colours (squared to linear from the
+  from `CS_Day_P` (not in the mesh collectors), scaled 2.52× (`CROWD_SCALE` in `arena.py`: their actor is spawned, not
+  placed, and the raw cards sit at 1/2.52 of the level's scale; at 2.52 they seat on `CS_Stairs_Mat`'s steps, median
+  gap ~1 cm) and coloured per card into vertex colours (squared to linear from the
   sRGB palette) with a `crowd_person.webp` silhouette and a low alpha cutoff (0.12) so the cards survive mipmapping at
-  distance. The LED ad ribbons are the `CS_Day_OOB2` `CS_SeparatedAds` mesh (unplaced there; given the transform of
+  distance. The boundary force field is a transparent shell built from the physics outline (`arenaShell` in
+  `scene/shell.ts`) drawn additively with `forcefield_hex.webp` (`ForcefieldHex` softened and widened by
+  `arena_bake.mjs` so its lines survive mipmapping), tinted blue/orange by half, faint at rest and brightening near
+  the ball as the game's `ForceField_HexGage` shader does; the game's own `CS_Lattice_01` frame strips (the wall
+  mullions and roof rim, `CS_ForceField_HexGage_Day_MIC`) glow additively in the team colour, and the goal glass
+  (`StadiumGlass_Mat`, `GoalHexGlass_MIC`) is thicker and catches the sky. The LED ad ribbons are the `CS_Day_OOB2` `CS_SeparatedAds` mesh (unplaced there; given the transform of
   its placed fog-sheet twin in `CS_Day_P`) with its `TC_AdScreen_*` materials mapped to rows of `Advert_Strip_PC`
   (emissive, double-sided, anisotropic in `champions.tsx`); the big chevron boards (`CS_CornerArrows_MAT`, texture
   `LEDArrow_T`) glow in the team colour via the `TEAM_STRIPS` patch; the terraced seating (`CS_Stairs_Mat`) is baked

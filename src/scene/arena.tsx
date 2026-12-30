@@ -2,6 +2,8 @@ import { Environment, Lightformer } from "@react-three/drei"
 import { Canvas, useFrame } from "@react-three/fiber"
 import { Suspense, useRef, type ReactNode } from "react"
 import { BackSide, MathUtils, Vector3, type DirectionalLight } from "three"
+import type { Playback } from "../playback"
+import type { Replay } from "../replay/model"
 import { ChampionsField } from "./champions"
 import { Look } from "./look"
 import { Pitch } from "./pitch"
@@ -68,7 +70,7 @@ function Sun({ intensity = 1.6 }: { intensity?: number }) {
 export type ArenaLook = "drawn" | "champions-day"
 
 /** The lit stadium and pitch, with whatever goes on it as children. */
-export function Arena({ children, onMissed, arena = "drawn" }: { children: ReactNode; onMissed?: () => void; arena?: ArenaLook }) {
+export function Arena({ children, onMissed, arena = "drawn", replay, playback }: { children: ReactNode; onMissed?: () => void; arena?: ArenaLook; replay?: Replay; playback?: Playback }) {
   const day = arena === "champions-day"
   return (
     <Canvas
@@ -110,7 +112,7 @@ export function Arena({ children, onMissed, arena = "drawn" }: { children: React
       {day ? <SkyDay sun={SUN.toArray() as [number, number, number]} /> : <Sky />}
       <Suspense fallback={null}>
         {day ? (
-          <ChampionsField />
+          <ChampionsField replay={replay} playback={playback} />
         ) : (
           <>
             <Stadium />

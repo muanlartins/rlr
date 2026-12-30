@@ -40,7 +40,7 @@ export function Scene({
   sound?: boolean
 }) {
   return (
-    <Arena arena={/^cs_day_p$/i.test(replay.map) ? "champions-day" : "drawn"}>
+    <Arena arena={/^cs_day_p$/i.test(replay.map) ? "champions-day" : "drawn"} replay={replay} playback={playback}>
       <Clock playback={playback} />
       <Soundtrack replay={replay} playback={playback} on={sound} />
       <Suspense fallback={null}>
